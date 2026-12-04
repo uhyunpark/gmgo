@@ -21,6 +21,11 @@ adds the key, so the agent only ever holds a short-lived token. A password goes 
 you approved. Either way, the agent never needs the value itself: not in its prompt, its transcript
 or a `.env` file.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/approve-dark.png" />
+  <img src="docs/images/approve-light.png" alt="An agent asks for a proxy token for openai, and gmgo asks you to allow it once, for a day or always" />
+</picture>
+
 ## What you get
 
 - **API keys stay behind a proxy.** An agent gets a `gmgo_` token; the proxy puts the real key in
@@ -34,6 +39,16 @@ or a `.env` file.
   gmgo warns before a key expires and shows the projects that use each key.
 - **A record of everything.** Every approval, token, API call and run is logged on your Mac, without
   values.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/secrets-dark.png" />
+  <img src="docs/images/secrets-light.png" alt="The Secrets list: each key with its account, its projects and when it expires" />
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/agents-dark.png" />
+  <img src="docs/images/agents-light.png" alt="Agent access: the connected agents, who holds a token, and Allow all on for the next hours" />
+</picture>
 
 ## How it works
 
