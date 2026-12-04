@@ -1,0 +1,14 @@
+# Clippy reads the nearest clippy.toml above each crate, so app/src-tauri uses
+# this file too. The lints themselves are in Cargo.toml.
+# Tests may unwrap and print (a panic or output there is the test's result);
+# dbg! is a leftover anywhere.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-dbg-in-tests = false
+allow-print-in-tests = true
+# Logs are for real failures (warn!, error!): no progress or debugging noise.
+disallowed-macros = [
+  { path = "tracing::info", reason = "log only real failures, with warn! or error!" },
+  { path = "tracing::debug", reason = "log only real failures, with warn! or error!" },
+  { path = "tracing::trace", reason = "log only real failures, with warn! or error!" },
+]

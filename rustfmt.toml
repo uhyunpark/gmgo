@@ -1,0 +1,3 @@
+# rustfmt's default style (the Rust style guide); app/src-tauri uses this file too.
+edition = "2021"
+newline_style = "Unix"

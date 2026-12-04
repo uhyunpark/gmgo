@@ -1,0 +1,64 @@
+[package]
+name = "gmgo-app"
+description = "gmgo desktop app: runs the gmgo daemon and asks for Touch ID approvals"
+version = "0.1.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+
+# Separate workspace: building the app needs webkit/GTK on Linux.
+[workspace]
+
+[lib]
+name = "gmgo_app_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-clipboard-manager = "2.5"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-single-instance = "2"
+gmgo-core = { path = "../../crates/gmgo-core" }
+gmgo-platform = { path = "../../crates/gmgo-platform" }
+gmgo-daemon = { path = "../../crates/gmgo-daemon" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time"] }
+async-trait = "0.1"
+tracing = "0.1"
+zeroize = "1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
+
+# Same lints as the main workspace (Cargo.toml there).
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+uninlined_format_args = "warn"
+# Leftovers from debugging or unfinished work.
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# Stray prints: logs go through tracing, and only the CLI prints its output.
+print_stdout = "warn"
+print_stderr = "warn"
+# A panic takes the daemon or the app down: handle the error, or `expect` with
+# why it cannot fail. Tests may unwrap (clippy.toml).
+unwrap_used = "warn"
+# An #[allow] says why in `reason = "..."`; an unsafe block in `// SAFETY:`.
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+# Both skip destructors, so Zeroizing secrets are not wiped and temp files stay.
+exit = "warn"
+mem_forget = "warn"

@@ -1,0 +1,25 @@
+{
+  "name": "gmgo-tooling",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "description": "Web UI tooling: bun builds the TypeScript, Biome lints and formats, Playwright tests. Rust uses cargo fmt and clippy.",
+  "type": "module",
+  "scripts": {
+    "app": "bun install --frozen-lockfile && tauri dev",
+    "app:build": "bun install --frozen-lockfile && tauri build",
+    "build:ui": "bun tools/build-ui.ts",
+    "build:cli": "bun tools/build-cli.ts",
+    "typecheck": "tsc -p . && tsc -p tools",
+    "lint": "biome check --error-on-warnings .",
+    "format": "biome check --write .",
+    "test:ui": "bun run build:ui && bun test app/ui-tests",
+    "check": "bun run build:ui && bun run build:cli && cargo fmt --all --check && (cd app/src-tauri && cargo fmt --check) && cargo clippy --all-targets -- -D warnings && (cd app/src-tauri && cargo clippy -- -D warnings) && GMGO_KEYSTORE=file cargo test && bun run typecheck && bun run lint && bun test app/ui-tests && UI_WIDTH=680 bun test app/ui-tests"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@tauri-apps/cli": "2.12.6",
+    "@types/bun": "1.4.4",
+    "playwright": "1.63.0",
+    "typescript": "7.0.2"
+  }
+}

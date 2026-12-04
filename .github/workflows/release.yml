@@ -1,0 +1,202 @@
+name: Release
+
+# A `v*` tag builds the universal macOS app and attaches its disk image to a
+# draft GitHub release. Run it by hand (Actions > Release > Run workflow) to
+# build and check without releasing; the files are kept as an artifact.
+#
+# Signing and notarisation happen only when the Apple secrets are set
+# (APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+# APPLE_API_ISSUER, APPLE_API_KEY, APPLE_API_KEY_P8), and the update files (a
+# signed .app.tar.gz and latest.json, which installed apps read from the latest
+# release) only when the update signing key is (TAURI_SIGNING_PRIVATE_KEY and
+# its _PASSWORD; its public half goes in tauri.conf.json). Without them the app
+# is built unsigned and without update files.
+#
+# Every secret here can ship code to installed apps, so no build script ever
+# runs with one: the app is compiled with none, the Apple secrets are seen only
+# by the bundling step, the update key only by the `update` job, which runs no
+# project code, and only the `release` job can write to the repository. Keep
+# the secrets in the `release` environment, with required reviewers.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: universal macOS app
+    runs-on: macos-latest
+    environment: release
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.97.0
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+
+      - name: Version
+        id: version
+        run: |
+          app=$(jq -r .version app/src-tauri/tauri.conf.json)
+          cli=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "app $app, cli $cli"
+          [ "$app" = "$cli" ]
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then [ "${GITHUB_REF_NAME#v}" = "$app" ]; fi
+          echo "version=$app" >> "$GITHUB_OUTPUT"
+
+      - name: Compile
+        run: bunx tauri build --target universal-apple-darwin --no-bundle -- --locked
+
+      - name: Bundle
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          # Tauri signs and notarises when these are set, and fails on an
+          # empty one, so pass only those that have a value.
+          for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY; do
+            [ -n "${!v}" ] || unset "$v"
+          done
+          if [ -n "$APPLE_API_KEY_P8" ]; then
+            printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+            export APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          fi
+          unset APPLE_API_KEY_P8
+          bunx tauri bundle --target universal-apple-darwin --bundles app,dmg
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Check the bundle
+        run: |
+          out=app/src-tauri/target/universal-apple-darwin/release/bundle
+          app=$(ls -d "$out"/macos/*.app)
+          echo "== $app/Contents/MacOS"
+          ls -l "$app/Contents/MacOS"
+          for b in "$app"/Contents/MacOS/*; do
+            echo "== $(basename "$b"): $(lipo -archs "$b")"
+            vtool -arch arm64 -show-build "$b" | grep -E 'minos|sdk' || true
+            vtool -arch x86_64 -show-build "$b" | grep -E 'minos|sdk' || true
+          done
+          echo "== bundled CLI"
+          "$app/Contents/MacOS/gmgo-cli" --version
+          echo "== signature"
+          codesign -dv --verbose=2 "$app" 2>&1 | grep -E 'Identifier|Authority|TeamIdentifier|Signature|flags' || true
+
+      - name: Collect
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          out=app/src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir dist-release
+          cp "$out"/dmg/*.dmg dist-release/
+          # The update tarball: the updater unpacks one top-level .app folder.
+          # The `update` job adds the update signature.
+          app=$(ls -d "$out"/macos/*.app)
+          COPYFILE_DISABLE=1 tar -czf "dist-release/gmgo_${VERSION}_universal.app.tar.gz" \
+            -C "$(dirname "$app")" "$(basename "$app")"
+          shasum -a 256 dist-release/*
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gmgo-macos-universal
+          path: dist-release/
+          if-no-files-found: error
+
+  update:
+    name: update files
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      # Only for the public key and the pinned Tauri CLI; nothing from the
+      # repository runs here.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: gmgo-macos-universal
+          path: dist-release
+      - name: Sign the update
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          tarball="dist-release/gmgo_${VERSION}_universal.app.tar.gz"
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "No update signing key: the release has no update files."
+            rm "$tarball"
+            exit 0
+          fi
+          # Installed apps check updates against the public key in the config:
+          # signing without it would ship updates nobody can install.
+          [ -n "$(jq -r .plugins.updater.pubkey app/src-tauri/tauri.conf.json)" ] || {
+            echo "::error::set plugins.updater.pubkey in tauri.conf.json"
+            exit 1
+          }
+          # The CLI alone, without the project's install scripts.
+          bun install --frozen-lockfile --ignore-scripts
+          # --app-version puts the version inside what is signed, and the app
+          # (requireSignedVersion) refuses an update whose latest.json names
+          # another one: an older build can't be passed off as a newer.
+          bunx tauri signer sign --app-version "$VERSION" "$tarball"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/$(basename "$tarball")"
+          # One universal build serves both kinds of Mac.
+          jq -n --arg v "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg sig "$(cat "$tarball.sig")" --arg url "$url" \
+            '{version: $v, pub_date: $date,
+              platforms: {"darwin-aarch64": {signature: $sig, url: $url},
+                          "darwin-x86_64": {signature: $sig, url: $url}}}' \
+            > dist-release/latest.json
+          rm "$tarball.sig"
+          cat dist-release/latest.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: gmgo-release-files
+          path: dist-release/
+          if-no-files-found: error
+
+  release:
+    name: draft release
+    needs: update
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: gmgo-release-files
+          path: dist-release
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist-release
+          gh release create "$GITHUB_REF_NAME" dist-release/* --draft --verify-tag \
+            --repo "$GITHUB_REPOSITORY" --title "gmgo ${GITHUB_REF_NAME#v}" --generate-notes

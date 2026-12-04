@@ -1,0 +1,15 @@
+or {
+  `$obj.innerHTML = $value`,
+  `$obj.innerHTML += $value`,
+  `$obj.outerHTML = $value`,
+  `$obj.outerHTML += $value`,
+  `$obj.srcdoc = $value`,
+  `$obj.insertAdjacentHTML($where, $html)`,
+  `$obj.setHTMLUnsafe($html)`,
+  `$obj.parseHTMLUnsafe($html)`,
+  `$obj.createContextualFragment($html)`,
+  `document.write($...)`,
+  `document.writeln($...)`
+} as $hit where {
+  register_diagnostic(span=$hit, message="Build DOM with el() and textContent: names and notes come from agents, so they must never be parsed as HTML.")
+}

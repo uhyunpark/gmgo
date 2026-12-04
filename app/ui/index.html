@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>gmgo</title>
+    <link rel="stylesheet" href="style/tokens.css">
+    <link rel="stylesheet" href="style/components.css">
+    <link rel="stylesheet" href="app.css">
+    <script type="module" src="js/main.js"></script>
+  </head>
+  <body>
+    <div class="app gm-window">
+      <aside class="gm-sidebar">
+        <div class="gm-brand">
+          <span class="gm-mark" id="brand-mark"></span>
+          <span class="brand-name">gmgo</span>
+          <span class="proxy-dot" id="st-proxy" role="img"></span>
+          <span class="brand-actions">
+            <span class="brand-lock" id="st-lock"></span>
+            <span id="st-settings"></span>
+          </span>
+        </div>
+        <nav class="gm-nav" id="nav-top" aria-label="Go to"></nav>
+        <div class="gm-sidebar-lists">
+          <nav class="gm-nav" id="nav-library" aria-label="Secrets"></nav>
+          <nav class="gm-nav" id="nav-projects" aria-label="Projects" hidden></nav>
+          <nav class="gm-nav" id="nav-accounts" aria-label="Accounts" hidden></nav>
+        </div>
+        <div class="gm-sidebar-foot" id="sidebar-foot" hidden>
+          <div id="st-update" hidden></div>
+          <div class="gm-status-line" id="st-clip" hidden></div>
+        </div>
+      </aside>
+
+      <main class="views">
+        <div class="view secrets" id="view-secrets">
+          <section class="gm-column list-col is-main" id="list-col" aria-labelledby="list-title">
+            <header class="gm-header" id="list-head">
+              <h1 id="list-title">Secrets</h1>
+            </header>
+            <div class="col-body" id="list-body"></div>
+          </section>
+          <section
+            class="gm-column is-main detail-col"
+            id="detail-col"
+            tabindex="-1"
+            aria-label="Secret details"
+            hidden
+          ></section>
+        </div>
+
+        <div class="view" id="view-alerts" hidden>
+          <section class="gm-column is-main" aria-labelledby="alerts-title">
+            <header class="gm-header">
+              <h1 id="alerts-title">Notifications</h1>
+              <span class="gm-sub num" id="alerts-sub"></span>
+            </header>
+            <div class="col-body"><div class="page" id="alerts-page"></div></div>
+          </section>
+        </div>
+
+        <div class="view" id="view-agents" hidden>
+          <section class="gm-column is-main" aria-labelledby="agents-title">
+            <header class="gm-header">
+              <h1 id="agents-title">Agent access</h1>
+              <span class="gm-spacer"></span>
+              <button type="button" id="allow-all" class="btn btn-secondary btn-sm">
+                Allow all…
+              </button>
+              <button type="button" id="new-token" class="btn btn-secondary btn-sm">
+                New token
+              </button>
+            </header>
+            <div class="col-body"><div class="page" id="agents-page"></div></div>
+          </section>
+        </div>
+
+        <div class="view" id="view-activity" hidden>
+          <section class="gm-column is-main" aria-labelledby="activity-title">
+            <header class="gm-header">
+              <h1 id="activity-title">Activity</h1>
+              <span class="gm-sub" id="activity-verify" role="status"></span>
+              <span class="gm-spacer"></span>
+              <span class="actions" id="activity-actions"></span>
+            </header>
+            <div class="col-body"><div class="page" id="activity-page"></div></div>
+          </section>
+        </div>
+
+        <div class="view" id="view-settings" hidden>
+          <section class="gm-column is-main" aria-labelledby="settings-title">
+            <header class="gm-header">
+              <h1 id="settings-title">Settings</h1>
+            </header>
+            <div class="col-body"><div class="page settings-page" id="settings-page"></div></div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <div class="overlay palette-overlay" id="palette" hidden></div>
+    <div class="overlay" id="sheet" hidden></div>
+    <div class="overlay approval" id="approval" hidden></div>
+    <div class="toast" id="toast" role="status" hidden></div>
+    <div class="banner" id="banner" role="alert" hidden></div>
+  </body>
+</html>

@@ -1,0 +1,28 @@
+[package]
+name = "gmgo-daemon"
+description = "gmgo daemon: credential-swapping reverse proxy + local approval-gated IPC"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+gmgo-core.workspace = true
+gmgo-platform.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+axum.workspace = true
+reqwest.workspace = true
+futures-util.workspace = true
+bytes.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+zeroize.workspace = true
+libc = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

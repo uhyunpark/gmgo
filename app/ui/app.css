@@ -1,0 +1,653 @@
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+.app {
+  height: 100vh;
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+
+.error-text,
+.ok-text {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.error-text {
+  color: var(--critical);
+}
+
+.ok-text {
+  color: var(--good-icon);
+}
+
+.empty {
+  margin: 0;
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--ink-3);
+}
+
+.gm-sidebar {
+  flex: 0 0 var(--sidebar-width);
+  height: 100vh;
+  overflow-y: auto;
+}
+
+/* In a window too short for the fixed parts, the whole sidebar scrolls: the foot stays in view. */
+.gm-sidebar-foot {
+  position: sticky;
+  bottom: -16px;
+  margin-bottom: -16px;
+  padding-bottom: 16px;
+  background: var(--bg);
+}
+
+.gm-brand {
+  height: 28px;
+  padding-right: 0;
+}
+
+.gm-mark {
+  flex-shrink: 0;
+}
+
+.proxy-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--critical);
+}
+
+.proxy-dot.is-running {
+  background: var(--good);
+}
+
+.brand-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.brand-lock {
+  display: flex;
+}
+
+.brand-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 28px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.brand-button.is-locked {
+  color: var(--locked);
+}
+
+.brand-button.is-unlocked {
+  padding: 0 8px 0 6px;
+  color: var(--unlocked);
+}
+
+.brand-button.is-allow-all {
+  padding: 0 8px 0 6px;
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--ink);
+}
+
+.brand-button.is-allow-all:hover {
+  background: var(--warning-soft);
+}
+
+.brand-button.is-active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.brand-button.is-active:hover {
+  background: var(--ink);
+}
+
+.brand-button .gm-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--bg);
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+/* More rows below the fold: the last one fades instead of being cut. */
+.gm-sidebar-lists.has-more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+}
+
+.nav-item {
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.nav-item .gm-dot {
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+/* With a count beside it the dot is redundant; it shows only in the compact sidebar. */
+.nav-item .gm-count + .gm-dot {
+  display: none;
+}
+
+.list-tabs {
+  align-self: flex-start;
+}
+
+.gm-column.is-narrow .list-tabs {
+  padding: 12px 12px 0;
+}
+
+.empty .empty-action {
+  margin-top: 16px;
+}
+
+.icon-muted {
+  color: var(--ink-3);
+}
+
+.gm-status-line .icon-muted {
+  display: flex;
+}
+
+.status-icon {
+  display: flex;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+button.status-icon {
+  cursor: pointer;
+}
+
+.status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.views {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.view {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  height: 100vh;
+}
+
+.gm-column {
+  height: 100vh;
+}
+
+.col-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.page {
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 24px 24px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.gm-column.is-narrow .gm-header {
+  padding: 0 16px 0 20px;
+}
+
+.gm-column.is-narrow .gm-filters .gm-filter-count {
+  display: none;
+}
+
+.gm-column.is-narrow .gm-header h1 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-col:focus {
+  outline: none;
+}
+
+.gm-table tbody tr {
+  cursor: pointer;
+}
+
+.gm-table tbody tr:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.gm-table tbody tr:focus-within .gm-row-actions {
+  visibility: visible;
+}
+
+.gm-table .gm-name-cell .meta {
+  min-width: 0;
+}
+
+.gm-table .gm-name-cell .meta > div {
+  white-space: nowrap;
+}
+
+.gm-row {
+  cursor: pointer;
+}
+
+.gm-panel {
+  margin: 0 auto;
+}
+
+.gm-value code.revealed {
+  color: var(--ink);
+  user-select: all;
+}
+
+.field-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+}
+
+.link-button {
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+}
+
+.link-button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.token-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.token-line:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.token-line .icon-agent {
+  display: flex;
+  color: var(--running);
+}
+
+.token-line .main {
+  flex: 1;
+  min-width: 0;
+}
+
+.danger-zone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.btn.is-danger {
+  color: var(--critical);
+}
+
+.flat-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.flat-section.is-first {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.flat-section > h3 {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+textarea.input {
+  height: auto;
+  min-height: 72px;
+  padding: 8px 12px;
+  resize: vertical;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  letter-spacing: 0;
+}
+
+textarea.input.note-input {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  letter-spacing: -0.15px;
+}
+
+.account-field {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.account-field .gm-select {
+  flex: 0 1 auto;
+  min-width: 12rem;
+}
+
+.account-field input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* An approval's lines carry the requester's URLs and commands: long ones wrap, not overflow. */
+.ap-details {
+  overflow-wrap: anywhere;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 30;
+  max-width: min(560px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 13px;
+  line-height: 18px;
+  box-shadow: var(--shadow-popover);
+}
+
+.banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 25;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--critical-soft);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+@media (max-width: 1100px) {
+  .secrets.has-detail .list-col {
+    display: none;
+  }
+}
+
+@media (max-width: 1000px) {
+  .gm-table .col-used {
+    display: none;
+  }
+
+  .gm-table {
+    min-width: 0;
+  }
+}
+
+/* Over the main column, so empty lists don't read as a vault with no keys. */
+.start-error {
+  position: fixed;
+  inset: 0 0 0 var(--sidebar-width);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: var(--bg);
+  text-align: center;
+}
+
+.start-title {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+.start-why {
+  max-width: 480px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 900px) {
+  .start-error {
+    left: 60px;
+  }
+
+  /* In the rail layout a step keeps its name and button; its detail goes. */
+  .setup-card .notice-main .small {
+    display: none;
+  }
+
+  .gm-sidebar {
+    flex-basis: 60px;
+    padding: 14px 8px 16px;
+  }
+
+  .gm-sidebar .gm-nav-label,
+  .gm-sidebar .gm-count,
+  .gm-sidebar .gm-nav-kbd,
+  .gm-sidebar .gm-group-label,
+  .gm-sidebar .brand-name,
+  .gm-sidebar .status-text,
+  .gm-sidebar .gm-aside {
+    display: none;
+  }
+
+  .gm-sidebar .nav-item,
+  .gm-sidebar .gm-brand {
+    justify-content: center;
+    padding: 0;
+  }
+
+  /* The rail: the logo with the proxy's dot on its corner, Lock and Settings under it. */
+  .gm-sidebar .gm-brand {
+    position: relative;
+    flex-direction: column;
+    height: auto;
+    gap: 8px;
+  }
+
+  .gm-sidebar .proxy-dot {
+    position: absolute;
+    top: -2px;
+    left: calc(50% + 8px);
+    margin: 0;
+    border: 1.5px solid var(--bg);
+  }
+
+  .gm-sidebar .brand-actions {
+    flex-direction: column;
+    margin: 0;
+  }
+
+  .gm-sidebar .brand-button {
+    width: var(--nav-row);
+    height: var(--nav-row);
+    padding: 0;
+  }
+
+  .gm-sidebar .brand-button .num {
+    display: none;
+  }
+
+  .gm-sidebar .nav-item {
+    position: relative;
+  }
+
+  .gm-sidebar .nav-item .gm-dot {
+    position: absolute;
+    margin: -14px 0 0 18px;
+  }
+
+  .gm-sidebar .gm-status-line {
+    justify-content: center;
+  }
+
+  .gm-sidebar .nav-item .gm-count + .gm-dot {
+    display: block;
+  }
+
+  /* Icon only: the label is hidden, and so must be the gap beside it, or the icon sits off centre. */
+  .gm-sidebar .new-secret,
+  .gm-sidebar .import-project,
+  .gm-sidebar .update-button {
+    width: var(--nav-row);
+    padding: 0;
+    gap: 0;
+    align-self: center;
+    font-size: 0;
+  }
+
+  /* Round, as the buttons above it, and centred in its own line. */
+  .gm-sidebar .update-button {
+    display: flex;
+    height: var(--nav-row);
+    margin: 0 auto;
+  }
+
+  .gm-sidebar-lists {
+    margin: 0 -8px;
+    padding: 12px 8px;
+  }
+
+  /* No room for a row's ＋ in the compact sidebar, hovered or not. */
+  .gm-sidebar .nav-row .nav-actions,
+  .gm-sidebar .nav-row:hover .nav-actions,
+  .gm-sidebar .nav-row:focus-within .nav-actions {
+    display: none;
+  }
+
+  /* Unlabelled coloured dots read as status lights, and unlabelled folders all look
+     alike; accounts and projects stay in ⌘K and the table. */
+  .gm-sidebar #nav-accounts,
+  .gm-sidebar #nav-projects {
+    display: none;
+  }
+
+  .gm-sidebar button.status-icon {
+    width: var(--nav-row);
+    height: var(--nav-row);
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+  }
+}
+
+.backup-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.page.settings-page {
+  max-width: 640px;
+}
+
+/* Import: a project row starts at the sheet's edge, where the keys' boxes
+   are (it has no box), with the folder chosen under its name. */
+.import-row.is-project {
+  grid-template-columns: 28px minmax(0, 1fr) 144px;
+  grid-template-areas:
+    "tile name value"
+    "tile where kind";
+}
+
+.import-row.is-project > .import-kind {
+  grid-area: value;
+}
+
+.import-source .chip,
+.import-row.is-project .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
