@@ -4,7 +4,7 @@
 
 <h1 align="center">gmgo</h1>
 
-<p align="center">Your agents ask. You approve. Your keys stay on your Mac.</p>
+<p align="center">A local secret vault for you and your agents.</p>
 
 <p align="center">
   <a href="#install"><strong>Install</strong></a> ·
