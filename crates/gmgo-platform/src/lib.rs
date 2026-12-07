@@ -272,10 +272,18 @@ mod tests {
             .args(["-c", "sleep 5", &padding])
             .spawn()
             .unwrap();
-        let info = super::proc_info(child.id());
+        // Right after spawn the child may not have exec'd yet, and macOS ps
+        // then shows only "(sh)": wait for the command line to be there.
+        let mut command = String::new();
+        for _ in 0..50 {
+            command = super::proc_info(child.id()).unwrap().command;
+            if command.contains("sleep 5") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         let _ = child.kill();
         let _ = child.wait();
-        let command = info.unwrap().command;
         assert!(command.ends_with(&padding), "{command}");
     }
 
