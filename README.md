@@ -52,14 +52,22 @@ or a `.env` file.
 
 ## How it works
 
-```text
-            asks for "openai"         approve?
-  agent ───────────────────▶ gmgo ───────────▶ you
-    │
-    │  gmgo_ token
-    ▼
-  http://127.0.0.1:7171/openai/…  ── real key ──▶  https://api.openai.com/v1/…
-           gmgo proxy
+```mermaid
+%%{init: {'sequence': {'mirrorActors': false}}}%%
+sequenceDiagram
+    autonumber
+    participant Agent
+    participant gmgo
+    participant You
+    participant API as api.openai.com
+    Agent->>gmgo: Ask for "openai", saying why
+    gmgo->>You: Allow claude a token for openai?
+    You-->>gmgo: Allow, with Touch ID
+    gmgo-->>Agent: gmgo_ token
+    Agent->>gmgo: Call 127.0.0.1:7171/openai/… with the token
+    gmgo->>API: The same call, with the real key
+    API-->>gmgo: Response
+    gmgo-->>Agent: Response, the key blanked out
 ```
 
 1. The agent lists your keys by name through gmgo's MCP server and asks for one, saying why.
