@@ -185,12 +185,20 @@ export async function removeSecret(name: string) {
   }
 }
 
+/** A key's activity loads a page at a time; "Show older" asks for one more. */
+const ACTIVITY_PAGE = 20;
+let activityLimit = ACTIVITY_PAGE;
+
 export async function loadDetailActivity() {
   const name = state.selected;
   if (!name) return;
   loadEarlier();
   try {
-    const entries = await call<AuditEntry[]>({ op: "audit_tail", limit: 60, secret: name });
+    const entries = await call<AuditEntry[]>({
+      op: "audit_tail",
+      limit: activityLimit,
+      secret: name,
+    });
     activitySeen.set(name, entries);
     if (state.selected !== name) return;
     detailActivity = { name, entries };
@@ -209,6 +217,7 @@ export function select(name: string | null) {
   state.selected = name;
   detailActivity = { name, entries: name ? (activitySeen.get(name) ?? null) : null };
   earlier = { name, list: null };
+  activityLimit = ACTIVITY_PAGE;
   renderSecrets();
   if (name) {
     loadDetailActivity();
@@ -970,6 +979,23 @@ function activitySection(s: SecretMeta) {
       : entries.length
         ? feed(entries, { showSecret: false })
         : el("p", { class: "muted flush", text: "Nothing yet." }),
+    // A full page may have more behind it.
+    entries && entries.length >= activityLimit
+      ? el(
+          "div",
+          { class: "actions" },
+          button("Show older", {
+            size: "sm",
+            id: "activity-older",
+            on: {
+              click: () => {
+                activityLimit += ACTIVITY_PAGE;
+                loadDetailActivity();
+              },
+            },
+          }),
+        )
+      : null,
   );
 }
 

@@ -887,6 +887,35 @@ test("reveal is hidden when switching secrets", async (p) => {
   assert.doesNotMatch(await p.content(), /value-of-/);
 });
 
+test(
+  "a key's activity comes 20 at a time, and Show older brings the next 20",
+  async (p) => {
+    await p.click("tr[data-name=openai]");
+    await p.waitForSelector("#activity-older");
+    assert.deepEqual(
+      (await ops(p, "audit_tail")).filter((o) => o.secret === "openai").map((o) => o.limit),
+      [20],
+    );
+    await p.click("#activity-older");
+    const limits = (await waitOp(p, "audit_tail", 2))
+      .filter((o) => o.secret === "openai")
+      .map((o) => o.limit);
+    assert.deepEqual(limits, [20, 40]);
+    // 45 of its own: two pages and part of a third.
+    await p.click("#activity-older");
+    await waitOp(p, "audit_tail", 3);
+    await settle(p);
+    assert.equal(await p.locator("#activity-older").count(), 0);
+  },
+  {
+    init: `{ const t = Math.floor(Date.now() / 1000);
+      const own = window.__mock.audit.filter((e) => e.secret === "openai").length;
+      for (let i = 0; i < 45 - own; i++)
+        window.__mock.audit.unshift({ ts: t - 3600 * (i + 40), action: "proxy", outcome: "200", secret: "openai",
+          actor: "claude", detail: "GET api.openai.com/v1/models/" + i, token: "tok_1a2b3c4d" }); }`,
+  },
+);
+
 test("delete asks first, and the secret waits in Recently deleted until restored", async (p) => {
   const nav = '.nav-item[title="Recently deleted"]';
   assert.equal(await p.locator(nav).count(), 0, "no trash to visit while nothing is deleted");
