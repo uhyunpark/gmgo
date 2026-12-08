@@ -341,6 +341,18 @@ impl RememberOffer {
 }
 
 impl ApprovalRequest {
+    /// The OS authentication sheet's text when the app has shown the request
+    /// in full: what is asked and by which agent, in a line. The command,
+    /// its details and the process are in the app's own prompt, and a long
+    /// command line only buries them in the system sheet.
+    pub fn short_reason(&self) -> String {
+        let title = clip(&self.title, 90);
+        match self.requester.added_by() {
+            Some(who) => format!("{title}, for {who}"),
+            None => title,
+        }
+    }
+
     /// Text used for the OS authentication sheet ("gmgo wants to ..."). It
     /// carries the details too (token lifetime, rules, destination,
     /// command): with the Touch ID-only approver it is all the user sees.

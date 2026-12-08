@@ -84,7 +84,7 @@ impl AppApprover {
         let (mut reason, offer) = {
             let map = locked(&self.pending);
             map.get(id)
-                .map(|p| (p.req.reason(), p.req.remember.clone()))
+                .map(|p| (p.req.short_reason(), p.req.remember.clone()))
                 .ok_or("this request is no longer pending")?
         };
         // Touch ID names the key given, not only the one asked for.
@@ -143,7 +143,7 @@ impl AppApprover {
 impl Approver for AppApprover {
     async fn approve(&self, req: ApprovalRequest) -> Decision {
         if matches!(req.requester, Requester::Gui) {
-            return system_auth(req.reason()).await;
+            return system_auth(req.short_reason()).await;
         }
         let (tx, rx) = oneshot::channel();
         let id = req.id.clone();

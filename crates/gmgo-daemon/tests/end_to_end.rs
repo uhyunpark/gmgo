@@ -4695,6 +4695,10 @@ async fn prompts_say_what_will_happen() {
             && !reason.contains(&env.upstream),
         "{reason}"
     );
+    // The app shows all that in its own prompt: its Touch ID sheet says only
+    // what is asked and by whom, not the agent's command line.
+    let short = seen.short_reason();
+    assert_eq!(short, "Issue a proxy token for openai, for claude");
 
     env.approver.push(false);
     let _ = d
