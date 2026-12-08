@@ -2387,6 +2387,320 @@ fn reopen(d: &Daemon) -> (Arc<Daemon>, Arc<Scripted>) {
 }
 
 #[tokio::test]
+async fn a_key_swapped_in_the_prompt_answers_to_the_name_asked() {
+    let env = setup().await;
+    let d = &env.daemon;
+    let asked = || env.approver.seen().len();
+    let ask = || Request::IssueToken {
+        address: None,
+        label: "summaries".into(),
+        scopes: vec!["openai".into()],
+        ttl_secs: Some(3600),
+        rules: vec![],
+    };
+    let swap =
+        |given: &str| std::collections::BTreeMap::from([("openai".to_string(), given.to_string())]);
+
+    // Only keys of the same type are offered, and the gate holds the answer
+    // to them: a password can't stand in for an API key.
+    env.approver.push_decision(Decision::Swapped {
+        secs: None,
+        swap: swap("db"),
+    });
+    let (code, msg) = d
+        .handle(ask(), agent_req(42))
+        .await
+        .into_result::<IssueTokenResult>()
+        .unwrap_err();
+    assert_eq!(code, ErrorCode::Denied, "{msg}");
+    let offers = env.approver.seen().last().unwrap().swappable.clone();
+    assert_eq!(offers.len(), 1);
+    assert_eq!(offers[0].asked, "openai");
+    assert_eq!(offers[0].choices, vec!["other".to_string()]);
+
+    // Swapped, for a day: the token holds "other", the agent calls "openai".
+    env.approver.push_decision(Decision::Swapped {
+        secs: Some(DAY),
+        swap: swap("other"),
+    });
+    let t: IssueTokenResult = d.handle(ask(), agent_req(42)).await.into_result().unwrap();
+    assert_eq!(t.record.scopes, vec!["other".to_string()]);
+    assert_eq!(t.record.aliases, swap("other"));
+    let body = env
+        .http
+        .post(env.call_url("openai", "/v1/echo-key"))
+        .bearer_auth(t.token.as_str())
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    // The upstream got "other" (scrubbed from the answer), not openai's key.
+    assert!(!body.contains(REAL_KEY), "{body}");
+    assert!(body.contains("[REDACTED-by-gmgo]"), "{body}");
+
+    // Tomorrow's request gets the same key, without a prompt, and a restart
+    // keeps it.
+    let before = asked();
+    let again: IssueTokenResult = d.handle(ask(), agent_req(43)).await.into_result().unwrap();
+    assert_eq!(asked(), before);
+    assert_eq!(again.record.aliases, swap("other"));
+    let kept = d.grants()[0].saved().unwrap();
+    assert_eq!(kept.swap, swap("other"));
+    assert_eq!(
+        gmgo_daemon::access::Grant::from_saved(kept).unwrap().swap,
+        swap("other")
+    );
+    let log = std::fs::read_to_string(d.config().paths.audit_log()).unwrap();
+    assert!(log.contains("gave other for openai"), "{log}");
+
+    // With the key given gone, the approval goes too: the next one asks.
+    env.approver.push(true);
+    d.handle(
+        Request::RemoveSecret {
+            name: "other".into(),
+        },
+        Requester::Gui,
+    )
+    .await
+    .into_result::<serde_json::Value>()
+    .unwrap();
+    assert!(d.grants().is_empty());
+    env.approver.push(false);
+    assert!(d
+        .handle(ask(), agent_req(42))
+        .await
+        .into_result::<IssueTokenResult>()
+        .is_err());
+    assert_eq!(asked(), before + 2);
+}
+
+#[tokio::test]
+async fn a_run_gets_the_password_swapped_in_under_the_variable_asked() {
+    let env = setup().await;
+    let d = &env.daemon;
+    d.handle(
+        Request::PutSecret {
+            name: "db-staging".into(),
+            kind: SecretKind::Env,
+            value: Zeroizing::new("staging-pw".into()),
+            info: None,
+        },
+        Requester::Internal,
+    )
+    .await
+    .into_result::<PutSecretResult>()
+    .unwrap();
+    env.approver.push_decision(Decision::Swapped {
+        secs: None,
+        swap: std::collections::BTreeMap::from([("db".into(), "db-staging".into())]),
+    });
+    let r: PrepareRunResult = d
+        .handle(run_req(Some("db"), &[]), agent_req(42))
+        .await
+        .into_result()
+        .unwrap();
+    assert_eq!(r.env["X"].as_str(), "staging-pw");
+    // Activity credits the key whose value went.
+    let log = std::fs::read_to_string(d.config().paths.audit_log()).unwrap();
+    let inject = log.lines().find(|l| l.contains("run.inject")).unwrap();
+    assert!(
+        inject.contains("db-staging") && inject.contains("asked for db"),
+        "{inject}"
+    );
+}
+
+#[tokio::test]
+async fn deleted_secrets_and_earlier_values_are_the_apps_alone() {
+    use gmgo_core::vault::{DeletedView, EarlierView};
+    let env = setup().await;
+    let d = &env.daemon;
+    let put = |v: &str| Request::PutSecret {
+        name: "db".into(),
+        kind: SecretKind::Env,
+        value: Zeroizing::new(v.into()),
+        info: None,
+    };
+    // setup stored "hunter2"; replacing it keeps that as an earlier value.
+    env.approver.push(true);
+    d.handle(put("hunter3"), Requester::Gui)
+        .await
+        .into_result::<PutSecretResult>()
+        .unwrap();
+    let list = Request::ListEarlierValues { name: "db".into() };
+    let earlier: Vec<EarlierView> = d
+        .handle(list.clone(), Requester::Gui)
+        .await
+        .into_result()
+        .unwrap();
+    assert_eq!(earlier.len(), 1);
+    // Agents and the CLI reach none of it.
+    for req in [
+        list,
+        Request::ListDeleted,
+        Request::RevealEarlierValue {
+            name: "db".into(),
+            id: earlier[0].id.clone(),
+        },
+    ] {
+        let (code, _) = d
+            .handle(req, agent_req(42))
+            .await
+            .into_result::<serde_json::Value>()
+            .unwrap_err();
+        assert_eq!(code, ErrorCode::Denied);
+    }
+    // Which secrets share a value is the app's to know too.
+    let (code, _) = d
+        .handle(Request::ListSameValues, agent_req(42))
+        .await
+        .into_result::<serde_json::Value>()
+        .unwrap_err();
+    assert_eq!(code, ErrorCode::Denied);
+    d.handle(
+        Request::PutSecret {
+            name: "db-copy".into(),
+            kind: SecretKind::Env,
+            value: Zeroizing::new("hunter3".into()),
+            info: None,
+        },
+        Requester::Internal,
+    )
+    .await
+    .into_result::<PutSecretResult>()
+    .unwrap();
+    let same: Vec<Vec<String>> = d
+        .handle(Request::ListSameValues, Requester::Gui)
+        .await
+        .into_result()
+        .unwrap();
+    assert_eq!(same, vec![vec!["db".to_string(), "db-copy".to_string()]]);
+    // In the app, an earlier value shows as Reveal does (Touch ID).
+    env.approver.push(true);
+    let shown: RevealResult = d
+        .handle(
+            Request::RevealEarlierValue {
+                name: "db".into(),
+                id: earlier[0].id.clone(),
+            },
+            Requester::Gui,
+        )
+        .await
+        .into_result()
+        .unwrap();
+    assert_eq!(shown.value.as_str(), "hunter2");
+
+    // Deleted, then restored.
+    env.approver.push(true);
+    d.handle(Request::RemoveSecret { name: "db".into() }, Requester::Gui)
+        .await
+        .into_result::<serde_json::Value>()
+        .unwrap();
+    let gone: Vec<DeletedView> = d
+        .handle(Request::ListDeleted, Requester::Gui)
+        .await
+        .into_result()
+        .unwrap();
+    assert_eq!(gone.len(), 1);
+    assert_eq!(gone[0].name, "db");
+    d.handle(
+        Request::RestoreDeleted {
+            id: gone[0].id.clone(),
+        },
+        Requester::Gui,
+    )
+    .await
+    .into_result::<serde_json::Value>()
+    .unwrap();
+    let names: Vec<String> = d
+        .handle(Request::ListSecrets, Requester::Internal)
+        .await
+        .into_result::<Vec<SecretMeta>>()
+        .unwrap()
+        .into_iter()
+        .map(|m| m.name)
+        .collect();
+    assert!(names.contains(&"db".to_string()));
+    let log = std::fs::read_to_string(d.config().paths.audit_log()).unwrap();
+    assert!(log.contains("secret.restore"));
+    assert!(!log.contains("hunter2") && !log.contains("hunter3"));
+}
+
+#[tokio::test]
+async fn ending_one_agents_access_leaves_the_others() {
+    use gmgo_core::proto::EndedAccess;
+    let env = setup().await;
+    let d = &env.daemon;
+    let asked = || env.approver.seen().len();
+    // claude: a remembered run with proxy access, which also gave it a
+    // token; codex: a remembered run of its own.
+    env.approver.push_decision(Decision::ApprovedFor(DAY));
+    d.handle(run_req(None, &["openai"]), agent_req(42))
+        .await
+        .into_result::<PrepareRunResult>()
+        .unwrap();
+    env.approver.push_decision(Decision::ApprovedFor(DAY));
+    d.handle(
+        run_req(None, &["openai"]),
+        program_req(43, "/opt/homebrew/bin/codex"),
+    )
+    .await
+    .into_result::<PrepareRunResult>()
+    .unwrap();
+    let claude_tokens = async || {
+        d.handle(Request::ListTokens, Requester::Internal)
+            .await
+            .into_result::<Vec<gmgo_core::model::TokenRecord>>()
+            .unwrap()
+            .iter()
+            .filter(|t| t.agent.as_deref() == Some("claude"))
+            .count()
+    };
+    assert!(claude_tokens().await > 0);
+
+    let ended: EndedAccess = d
+        .handle(
+            Request::EndAgentAccess {
+                agent: "claude".into(),
+            },
+            Requester::Gui,
+        )
+        .await
+        .into_result()
+        .unwrap();
+    assert_eq!(ended.approvals, 1);
+    assert!(ended.tokens > 0);
+    assert_eq!(claude_tokens().await, 0);
+    let left: Vec<String> = d
+        .grants()
+        .iter()
+        .filter_map(|g| g.agent_program())
+        .collect();
+    assert_eq!(left, vec!["codex".to_string()]);
+
+    // claude asks again; codex doesn't.
+    let before = asked();
+    d.handle(
+        run_req(None, &["openai"]),
+        program_req(43, "/opt/homebrew/bin/codex"),
+    )
+    .await
+    .into_result::<PrepareRunResult>()
+    .unwrap();
+    assert_eq!(asked(), before);
+    env.approver.push(false);
+    assert!(d
+        .handle(run_req(None, &["openai"]), agent_req(42))
+        .await
+        .into_result::<PrepareRunResult>()
+        .is_err());
+    assert_eq!(asked(), before + 1);
+    let log = std::fs::read_to_string(d.config().paths.audit_log()).unwrap();
+    assert!(log.contains("agent.end"));
+}
+
+#[tokio::test]
 async fn remembered_agent_approvals() {
     let env = setup().await;
     let d = &env.daemon;

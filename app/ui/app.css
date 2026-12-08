@@ -651,3 +651,17 @@ textarea.input.note-input {
   gap: var(--space-1);
   min-width: 0;
 }
+
+/* An earlier value is a whole key: it wraps rather than run under the buttons. */
+#earlier-values .notice-main {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.earlier-value {
+  display: block;
+  flex-basis: 100%;
+  margin-top: var(--space-1);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

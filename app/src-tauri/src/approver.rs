@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use gmgo_daemon::approval::{ApprovalRequest, Approver, Decision, Requester};
+use gmgo_daemon::approval::{ApprovalRequest, Approver, Decision, Requester, Swap};
 use gmgo_daemon::state::locked;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::oneshot;
@@ -79,13 +79,22 @@ impl AppApprover {
         id: &str,
         approve: bool,
         remember_secs: Option<u64>,
+        swap: Swap,
     ) -> Result<Decision, String> {
-        let (reason, offer) = {
+        let (mut reason, offer) = {
             let map = locked(&self.pending);
             map.get(id)
                 .map(|p| (p.req.reason(), p.req.remember.clone()))
                 .ok_or("this request is no longer pending")?
         };
+        // Touch ID names the key given, not only the one asked for.
+        if !swap.is_empty() {
+            let given: Vec<String> = swap
+                .iter()
+                .map(|(asked, given)| format!("{given} for {asked}"))
+                .collect();
+            reason = format!("{reason}, giving {}", given.join(", "));
+        }
         if let Some(secs) = remember_secs {
             if !offer.as_ref().is_some_and(|o| o.allows(secs)) {
                 return Err("that duration was not offered".into());
@@ -103,6 +112,12 @@ impl AppApprover {
         }
         if let (true, Some(secs)) = (approve, remember_secs) {
             decision = Decision::ApprovedFor(secs);
+        }
+        if approve && !swap.is_empty() {
+            decision = Decision::Swapped {
+                secs: remember_secs,
+                swap,
+            };
         }
         // The request may have been answered while the Touch ID sheet was
         // up: it timed out (and went to the queue, if it could), or another

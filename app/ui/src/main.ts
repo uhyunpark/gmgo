@@ -22,7 +22,17 @@ import {
   renderUpdate,
 } from "./sidebar";
 import { closeSheet, sheetOpen } from "./sheet";
-import { changed, loadQueued, loadSecrets, loadTokens, onChange, state } from "./state";
+import {
+  changed,
+  loadDeleted,
+  loadQueued,
+  loadSameValues,
+  loadSecrets,
+  loadTokens,
+  onChange,
+  state,
+} from "./state";
+import { initTrash } from "./trash";
 import type { ApprovalRequest, Boot, ClipboardInfo, UpdateStatus } from "./types";
 
 // The stylesheets' colours switch on [data-theme] only, not on the media query.
@@ -44,6 +54,8 @@ async function reload() {
     loadSecrets(),
     loadTokens().catch(() => {}),
     loadQueued().catch(() => {}),
+    loadDeleted().catch(() => {}),
+    loadSameValues().catch(() => {}),
     refreshLock(),
   ]);
   renderSidebar();
@@ -135,6 +147,7 @@ async function boot() {
   initNotices();
   initAgents();
   initActivity();
+  initTrash();
   initSettings();
   initSidebar();
 

@@ -2,6 +2,7 @@ import { call } from "./api";
 import { DAY, nowSecs } from "./format";
 import type {
   AgentsInfo,
+  DeletedView,
   Boot,
   LastUsed,
   ProjectView,
@@ -15,7 +16,7 @@ import type {
   UpdateStatus,
 } from "./types";
 
-export type View = "secrets" | "alerts" | "agents" | "activity" | "settings";
+export type View = "secrets" | "alerts" | "agents" | "activity" | "trash" | "settings";
 
 export interface Filter {
   kind: "all" | "api" | "password";
@@ -33,6 +34,10 @@ interface State {
   tokens: TokenRecord[];
   status: StatusInfo | null;
   queued: Queued[];
+  /** Recently deleted, newest first. */
+  deleted: DeletedView[];
+  /** Names that hold the same value, by group. */
+  sameValues: string[][];
   agents: AgentsInfo | null;
   view: View;
   filter: Filter;
@@ -52,6 +57,8 @@ export const state: State = {
   tokens: [],
   status: null,
   queued: [],
+  deleted: [],
+  sameValues: [],
   agents: null,
   view: "secrets",
   filter: { kind: "all", account: null },
@@ -101,6 +108,14 @@ export async function loadStatus() {
 
 export async function loadTokens() {
   state.tokens = await call<TokenRecord[]>({ op: "list_tokens" });
+}
+
+export async function loadDeleted() {
+  state.deleted = await call<DeletedView[]>({ op: "list_deleted" });
+}
+
+export async function loadSameValues() {
+  state.sameValues = await call<string[][]>({ op: "list_same_values" });
 }
 
 export async function loadQueued() {

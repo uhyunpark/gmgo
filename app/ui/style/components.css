@@ -1630,6 +1630,10 @@ fieldset.gm-field.plain > legend {
   border-bottom: 1px solid var(--border);
 }
 
+.access-row.is-group + .access-row {
+  border-top: 0;
+}
+
 .access-icon {
   display: flex;
   color: var(--running);
@@ -1841,6 +1845,12 @@ fieldset.gm-field.plain > legend {
 .ap-allow-label {
   color: var(--ink-2);
   font-size: 13px;
+}
+
+/* The approval sheet is short: an open Key menu reaches past its body's
+   edge rather than being cut off by it. Taller sheets keep scrolling. */
+#approval .gm-sheet-body.is-menu-open {
+  overflow: visible;
 }
 
 /* A tall sheet scrolls inside, so its title and buttons always stay in view. */
@@ -2478,4 +2488,35 @@ fieldset.gm-field.plain > legend {
 .chip.is-project.is-link:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+/* A row a click opens; its buttons keep their own clicks. */
+.notice-row.is-openable {
+  cursor: pointer;
+}
+
+/* The × that puts a notice off, or the empty space it takes, so actions line up. */
+.notice-later {
+  flex-shrink: 0;
+  width: 28px;
+  color: var(--ink-3);
+}
+
+/* Quieter than the row's action: no border until hovered. */
+.btn.notice-later {
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn.notice-later:hover {
+  border-color: var(--border);
+  color: var(--ink);
+}
+
+.access-since {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 16px;
+  white-space: nowrap;
 }

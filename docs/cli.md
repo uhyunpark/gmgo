@@ -9,7 +9,7 @@
 | `gmgo secret edit NAME` | ✅ | Change a secret's details |
 | `gmgo secret rotate NAME` | ✅ | Replace the value |
 | `gmgo secret show NAME` | ✅ | Print the value |
-| `gmgo secret rm NAME` | ✅ | Delete |
+| `gmgo secret rm NAME` | ✅ | Delete (kept 30 days in the app's Recently deleted) |
 | `gmgo run -e VAR=NAME -- cmd` | ✅ | Run a command with a secret's value in its environment |
 | `gmgo run -p NAME -- cmd` | ✅ | Run a command with a proxy token for an API key |
 | `gmgo token issue -s NAME` | ✅ | Issue a proxy token |

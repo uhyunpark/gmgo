@@ -14,7 +14,7 @@ use gmgo_core::approvals::SavedApproval;
 use gmgo_core::rules::AccessRule;
 use serde::{Deserialize, Serialize};
 
-use crate::approval::{AgentInfo, ApprovalRequest};
+use crate::approval::{AgentInfo, ApprovalRequest, Swap};
 
 /// Unanswered requests wait this long for the user.
 pub const QUEUE_WAIT_SECS: u64 = 12 * 3600;
@@ -62,9 +62,20 @@ pub struct Grant {
     /// keys had one. Shown only; gmgo never sets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// Keys the person swapped when approving: a covered request gets them
+    /// again, after a restart too.
+    #[serde(default, skip_serializing_if = "Swap::is_empty")]
+    pub swap: Swap,
 }
 
 impl Grant {
+    /// The agent program it was given to: its program, else the one process's.
+    pub fn agent_program(&self) -> Option<String> {
+        self.program
+            .clone()
+            .or_else(|| self.agent.as_ref().map(AgentInfo::name))
+    }
+
     pub fn covers(
         &self,
         action: &str,
@@ -119,6 +130,7 @@ impl Grant {
             rules: self.rules.clone(),
             fingerprint: self.fingerprint.clone(),
             address: self.address.clone(),
+            swap: self.swap.clone(),
         })
     }
 
@@ -145,6 +157,7 @@ impl Grant {
             rules: s.rules,
             fingerprint: s.fingerprint,
             address: s.address,
+            swap: s.swap,
         })
     }
 }
@@ -354,6 +367,7 @@ mod tests {
             rules: None,
             fingerprint: Some("fp".into()),
             address: None,
+            swap: Default::default(),
         }
     }
 
@@ -376,6 +390,7 @@ mod tests {
             created_at: 1,
             remember: None,
             picked: None,
+            swappable: Vec::new(),
         };
         queued(request, format!("fp{pid}"), &["db".into()], None, 1)
     }

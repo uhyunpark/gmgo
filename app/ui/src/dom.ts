@@ -128,6 +128,7 @@ export function selectMenu(
   const close = (refocus = true) => {
     list?.remove();
     list = null;
+    root.closest(".gm-sheet-body")?.classList.remove("is-menu-open");
     trigger.setAttribute("aria-expanded", "false");
     document.removeEventListener("pointerdown", outside, true);
     if (refocus) trigger.focus();
@@ -175,6 +176,8 @@ export function selectMenu(
     });
     list = menu;
     root.append(menu);
+    // A sheet's body scrolls inside, which would cut the list off at its edge.
+    root.closest(".gm-sheet-body")?.classList.add("is-menu-open");
     trigger.setAttribute("aria-expanded", "true");
     document.addEventListener("pointerdown", outside, true);
     (items.find((_, i) => choices[i]?.value === current) ?? items[0])?.focus();

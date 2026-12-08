@@ -9,6 +9,7 @@ import {
   overlayHidden,
   overlayShown,
   segmented,
+  selectMenu,
   toast,
 } from "./dom";
 import { ago, clock, nowSecs } from "./format";
@@ -27,6 +28,8 @@ let shownId: string | null = null;
 /** Bumped on every full render, so an old 0.8 s timer can't unlock a reopened request. */
 let renderSeq = 0;
 let chosen: number | null = null;
+/** Keys given in place of those asked for, by the name asked. */
+let swap: Record<string, string> = {};
 let errorEl: HTMLParagraphElement | null = null;
 /** Requests whose answer is on its way: Esc and the 0.8 s timer must not send a second one. */
 const deciding = new Set<string>();
@@ -212,6 +215,40 @@ function allowFor(r: ApprovalRequest) {
   return { row, segment };
 }
 
+/** A Key row per key asked for that another of its type could stand in for. */
+function keyRows(r: ApprovalRequest, queued: Queued | null) {
+  if (queued || !r.swappable?.length) return { rows: [], buttons: [] as HTMLButtonElement[] };
+  const agent = requesterName(r.requester, requesterText(r.requester));
+  const made = r.swappable.map((o) => {
+    const hint = el("span", {
+      class: "gm-hint",
+      hidden: true,
+      text: `${agent} asked for ${o.asked}`,
+    });
+    const menu = selectMenu(
+      [o.asked, ...o.choices].map((n) => ({ value: n, label: n })),
+      o.asked,
+      (v) => {
+        if (v === o.asked) delete swap[o.asked];
+        else swap[o.asked] = v;
+        hint.hidden = v === o.asked;
+      },
+      { "aria-label": `Key for ${o.asked}`, class: "input gm-select-button ap-key" },
+    );
+    return {
+      row: el(
+        "div",
+        { class: "ap-allow" },
+        el("span", { class: "ap-allow-label", text: "Key" }),
+        menu.root,
+        hint,
+      ),
+      button: menu.button,
+    };
+  });
+  return { rows: made.map((m) => m.row), buttons: made.map((m) => m.button) };
+}
+
 function render() {
   const ov = $("approval");
   const cur = current();
@@ -230,7 +267,9 @@ function render() {
     return;
   }
   chosen = null;
+  swap = {};
   const { command, notes } = details(r);
+  const keys = keyRows(r, queued);
   const allow = allowFor(r);
   errorEl = el("p", { class: "error-text flush", role: "alert" });
   const deny = button("Deny", { on: { click: () => decide(false) } });
@@ -253,7 +292,15 @@ function render() {
         "aria-describedby": "ap-who",
       },
       head(r, queued),
-      el("div", { class: "gm-sheet-body" }, command, detailList(r, notes), allow.row, errorEl),
+      el(
+        "div",
+        { class: "gm-sheet-body" },
+        command,
+        detailList(r, notes),
+        keys.rows,
+        allow.row,
+        errorEl,
+      ),
       el("div", { class: "gm-sheet-foot" }, deny, el("span", { class: "gm-spacer" }), allowBtn),
     ),
   );
@@ -265,7 +312,7 @@ function render() {
   // enabled and focused.
   shownId = r.id;
   const seq = ++renderSeq;
-  const guarded = [allowBtn, ...allow.segment.querySelectorAll("button")];
+  const guarded = [allowBtn, ...keys.buttons, ...allow.segment.querySelectorAll("button")];
   for (const b of guarded) b.disabled = true;
   ov.classList.remove("fresh");
   void ov.offsetWidth;
@@ -302,7 +349,13 @@ async function decide(approve: boolean) {
       if (done) done();
       return;
     }
-    const d = await invoke<Decision>("resolve_approval", { id: r.id, approve, rememberSecs: secs });
+    const given = approve && Object.keys(swap).length ? { swap } : {};
+    const d = await invoke<Decision>("resolve_approval", {
+      id: r.id,
+      approve,
+      rememberSecs: secs,
+      ...given,
+    });
     if (approve && d.decision === "denied") {
       if (err) err.textContent = d.reason || "Authentication failed";
       for (const b of btns) b.disabled = false;

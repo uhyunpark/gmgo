@@ -19,6 +19,9 @@ proxy:  check the token  →  put the real key in  →  send to https://api.open
         stream the answer back with the key blanked out, and log the call
 ```
 
+The name in the path is the one the agent asked for. If the person gave another key in the prompt,
+the token maps that name to it, and the call carries the key given.
+
 ## A run
 
 ```text

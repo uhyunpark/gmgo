@@ -313,7 +313,7 @@ pub(crate) fn secret_cmd(client: &Client, c: SecretCmd) -> Result<()> {
         SecretCmd::Remove { name } => {
             let _: serde_json::Value =
                 client.call(&Request::RemoveSecret { name: name.clone() })?;
-            println!("removed {name}");
+            println!("removed {name}: kept 30 days in the app's Recently deleted");
             Ok(())
         }
     }

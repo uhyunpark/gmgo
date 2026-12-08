@@ -8,7 +8,7 @@ use gmgo_core::time::human_duration;
 use gmgo_core::vault::NewToken;
 
 use crate::approval::Requester;
-use crate::gate::{Approved, Ask};
+use crate::gate::{given_names, given_rules, Approved, Ask};
 use crate::state::{describe_clashes, err, invalid, Daemon};
 use crate::text::through_proxy;
 
@@ -80,11 +80,16 @@ impl Daemon {
             &scopes,
         )
         .queueable(serde_json::json!({ "rules": rules, "ttl": ttl_secs }))
-        .rules(&rules);
-        let approved = match self.approve(ask, &who).await {
+        .rules(&rules)
+        .swappable();
+        let (approved, swap) = match self.approve_with(ask, &who).await {
             Ok(a) => a,
             Err(r) => return r,
         };
+        // The token holds the keys given; the agent goes on calling the names
+        // it asked for (its path, its variables), which the proxy maps.
+        let given = given_names(&scopes, &swap);
+        let given_rules = given_rules(&rules, &swap);
         // Under a remembered approval the token lives as long as asked (the
         // prompt said so), never past the approval's end or a day, and Lock
         // revokes it; the next one comes without asking.
@@ -98,10 +103,11 @@ impl Daemon {
         };
         let issued = self.vault_mut().issue_token(NewToken {
             ttl_secs,
-            rules: rules.clone(),
+            rules: given_rules.clone(),
             ends_on_lock,
             agent: who.agent().and_then(|a| a.program()),
-            ..NewToken::new(label.clone(), scopes.clone())
+            aliases: swap.clone(),
+            ..NewToken::new(label.clone(), given.clone())
         });
         match issued {
             Ok(t) => {
@@ -114,8 +120,8 @@ impl Daemon {
                         .actor(who.label())
                         .detail(format!(
                             "scopes={} label={label}{}",
-                            scopes.join(","),
-                            rules_suffix(&rules)
+                            given.join(","),
+                            rules_suffix(&given_rules)
                         )),
                 );
                 let env = self.proxy_env(&self.vault(), &scopes, &t.token, address.as_ref());

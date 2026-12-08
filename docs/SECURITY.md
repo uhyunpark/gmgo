@@ -19,6 +19,8 @@ you in the app, with Touch ID, before it hands out a value or gives new access.
 - "1 day" and "Always" trust a program by its name. Use *Once* when unsure.
 - A token works for whoever gets hold of it until it expires.
 - For 10 minutes after a Touch ID, anyone at your Mac can copy from the gmgo window.
+- A deleted secret and a replaced value stay in the vault, encrypted, for 30 days. **Delete now**
+  in Recently deleted removes a deleted one at once.
 - Notes, tags, accounts and projects are not secret.
 - Known gaps: an old copy of the vault put back brings back what you revoked, and the Keychain gives
   gmgo its key without asking you.

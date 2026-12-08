@@ -268,8 +268,10 @@ mod tests {
     #[test]
     fn long_command_lines_are_read_whole() {
         let padding = "x".repeat(300);
+        // Two commands, so sh stays itself: with one it may exec `sleep` in
+        // its place, and the long argument is gone from the command line.
         let mut child = std::process::Command::new("/bin/sh")
-            .args(["-c", "sleep 5", &padding])
+            .args(["-c", "sleep 5; true", &padding])
             .spawn()
             .unwrap();
         // Right after spawn the child may not have exec'd yet, and macOS ps
@@ -277,7 +279,7 @@ mod tests {
         let mut command = String::new();
         for _ in 0..50 {
             command = super::proc_info(child.id()).unwrap().command;
-            if command.contains("sleep 5") {
+            if command.ends_with(&padding) {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));

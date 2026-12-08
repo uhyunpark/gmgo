@@ -296,6 +296,20 @@ pub struct ApprovalRequest {
     /// under the title; it is in `details` too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picked: Option<String>,
+    /// Keys the person may give in place of the ones asked for: other keys
+    /// of the same type. Only on a request asked now, never a queued one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swappable: Vec<SwapOffer>,
+}
+
+/// The name a requester asked for → the key the person gave instead.
+pub type Swap = std::collections::BTreeMap<String, String>;
+
+/// A key asked for and the keys that may stand in for it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SwapOffer {
+    pub asked: String,
+    pub choices: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,11 +369,20 @@ pub enum Decision {
     /// Nobody answered in time (the user is away). Agent requests are
     /// queued instead of denied.
     NoAnswer,
+    /// Approved with keys the person swapped in ([`ApprovalRequest::swappable`]);
+    /// `secs` as in [`Decision::ApprovedFor`], or `None` for once.
+    Swapped {
+        secs: Option<u64>,
+        swap: Swap,
+    },
 }
 
 impl Decision {
     pub fn is_approved(&self) -> bool {
-        matches!(self, Decision::Approved | Decision::ApprovedFor(_))
+        matches!(
+            self,
+            Decision::Approved | Decision::ApprovedFor(_) | Decision::Swapped { .. }
+        )
     }
 }
 

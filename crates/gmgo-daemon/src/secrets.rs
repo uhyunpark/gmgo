@@ -218,7 +218,8 @@ impl Daemon {
         // before this cannot write the removed ones back.
         let res = {
             let _saving = locked(&self.saving);
-            locked(&self.grants).retain(|g| !g.secrets.contains(&name));
+            locked(&self.grants)
+                .retain(|g| !g.secrets.contains(&name) && !g.swap.values().any(|s| *s == name));
             self.vault_mut().remove_secret(&name)
         };
         match res {

@@ -164,6 +164,16 @@ function topItems(): Child[] {
       active: state.view === "activity",
       onClick: () => showView("activity"),
     }),
+    // Only while something waits there: an empty trash is nothing to visit.
+    state.deleted.length || state.view === "trash"
+      ? navItem({
+          ic: "Trash2",
+          label: "Recently deleted",
+          count: state.deleted.length,
+          active: state.view === "trash",
+          onClick: () => showView("trash"),
+        })
+      : null,
   ];
 }
 

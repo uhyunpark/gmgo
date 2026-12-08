@@ -20,8 +20,9 @@ import {
   state,
   typeLabel,
   visibleSecrets,
+  loadDeleted,
 } from "./state";
-import type { AuditEntry, NewProjectFolder, RevealResult, SecretMeta } from "./types";
+import type { AuditEntry, EarlierView, NewProjectFolder, RevealResult, SecretMeta } from "./types";
 
 const TABS = [
   ["all", "All"],
@@ -65,6 +66,10 @@ function tabs() {
 
 let revealed: { name: string; value: string; timer: number } | null = null;
 
+/** The selected secret's earlier values (null while they load), and one shown, as Reveal shows. */
+let earlier: { name: string | null; list: EarlierView[] | null } = { name: null, list: null };
+let earlierShown: { name: string; id: string; value: string; timer: number } | null = null;
+
 /**
  * Activity of the selected secret, tagged with its name so a late reply is dropped. `entries`
  * is null while it loads: "Nothing yet." waits for an answer that says so. The last answer per
@@ -78,10 +83,52 @@ const activitySeen = new Map<string, AuditEntry[]>();
 
 /** Forgets the value and takes it off the screen: a caller's own render may never come. */
 export function hideReveal() {
-  if (!revealed) return;
-  clearTimeout(revealed.timer);
+  if (!revealed && !earlierShown) return;
+  if (revealed) clearTimeout(revealed.timer);
+  if (earlierShown) clearTimeout(earlierShown.timer);
   revealed = null;
+  earlierShown = null;
   renderDetail();
+}
+
+async function loadEarlier() {
+  const name = state.selected;
+  if (!name) return;
+  try {
+    const list = await call<EarlierView[]>({ op: "list_earlier_values", name });
+    if (state.selected !== name) return;
+    earlier = { name, list };
+  } catch {
+    if (state.selected === name) earlier = { name, list: [] };
+  }
+  renderDetail();
+}
+
+async function revealEarlier(name: string, id: string) {
+  try {
+    const r = await call<RevealResult>({ op: "reveal_earlier_value", name, id });
+    refreshLock();
+    if (state.selected !== name) return;
+    hideReveal();
+    earlierShown = { name, id, value: r.value, timer: setTimeout(hideReveal, 30000) };
+    renderDetail();
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+async function restoreEarlier(name: string, id: string) {
+  try {
+    await call({ op: "restore_earlier_value", name, id });
+    refreshLock();
+    hideReveal();
+    toast(`Put an earlier value of ${name} back`);
+    await refreshSecrets();
+    await loadEarlier();
+    loadDetailActivity();
+  } catch (e) {
+    toast(errorText(e));
+  }
 }
 
 /** Touch ID, then the value goes from the daemon straight to the clipboard. */
@@ -126,11 +173,12 @@ async function reveal(name: string) {
   }
 }
 
-async function removeSecret(name: string) {
+export async function removeSecret(name: string) {
   try {
     await call({ op: "remove_secret", name });
     toast(`Deleted ${name}`);
     if (state.selected === name) select(null);
+    await loadDeleted().catch(() => {});
     await refreshSecrets();
   } catch (e) {
     toast(errorText(e));
@@ -140,6 +188,7 @@ async function removeSecret(name: string) {
 export async function loadDetailActivity() {
   const name = state.selected;
   if (!name) return;
+  loadEarlier();
   try {
     const entries = await call<AuditEntry[]>({ op: "audit_tail", limit: 60, secret: name });
     activitySeen.set(name, entries);
@@ -159,6 +208,7 @@ export function select(name: string | null) {
   hideReveal();
   state.selected = name;
   detailActivity = { name, entries: name ? (activitySeen.get(name) ?? null) : null };
+  earlier = { name, list: null };
   renderSecrets();
   if (name) {
     loadDetailActivity();
@@ -397,7 +447,11 @@ function attentionCard() {
         ? button("See all", { size: "sm", on: { click: () => showView("alerts") } })
         : null,
     ),
-    el("div", { class: "gm-card-body notice-rows is-compact" }, shown.map(noticeRow)),
+    el(
+      "div",
+      { class: "gm-card-body notice-rows is-compact" },
+      shown.map((n) => noticeRow(n)),
+    ),
     el(
       "button",
       {
@@ -919,12 +973,52 @@ function activitySection(s: SecretMeta) {
   );
 }
 
+function earlierSection(s: SecretMeta) {
+  const list = earlier.name === s.name ? earlier.list : null;
+  if (!list?.length) return null;
+  const row = (e: EarlierView) => {
+    const shown = earlierShown?.name === s.name && earlierShown.id === e.id ? earlierShown : null;
+    return el(
+      "div",
+      { class: "notice-row" },
+      el(
+        "div",
+        { class: "notice-main" },
+        el("div", { class: "notice-text", text: `Replaced ${ago(e.replaced_at)}` }),
+        shown ? el("code", { class: "inline-code earlier-value", text: shown.value }) : null,
+      ),
+      el(
+        "div",
+        { class: "actions" },
+        shown
+          ? button("Hide", { size: "sm", on: { click: hideReveal } })
+          : button("Reveal", { size: "sm", on: { click: () => revealEarlier(s.name, e.id) } }),
+        button("Restore…", { size: "sm", on: { click: () => restoreEarlier(s.name, e.id) } }),
+      ),
+    );
+  };
+  return el(
+    "div",
+    { class: "gm-section", id: "earlier-values" },
+    el(
+      "div",
+      { class: "gm-section-head" },
+      el("h3", { text: "Earlier values" }),
+      el("span", { class: "gm-hint", text: "Kept 30 days" }),
+    ),
+    el("div", { class: "notice-rows is-compact" }, list.map(row)),
+  );
+}
+
 function dangerZone(s: SecretMeta) {
   const zone = el("div", { class: "danger-zone" });
   const ask = (): HTMLDivElement =>
     fill(
       zone,
-      el("span", { class: "muted", text: `Delete ${s.name} for good?` }),
+      el("span", {
+        class: "muted",
+        text: `Delete ${s.name}? It stays in Recently deleted for 30 days.`,
+      }),
       button("Delete", {
         size: "sm",
         class: "is-danger",
@@ -978,6 +1072,7 @@ function renderDetail() {
         fields(s),
         projectsSection(s),
         agentSection(s),
+        earlierSection(s),
         activitySection(s),
         dangerZone(s),
       ),

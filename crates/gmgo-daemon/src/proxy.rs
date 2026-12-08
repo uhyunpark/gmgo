@@ -225,6 +225,10 @@ async fn handle(State(d): State<Arc<Daemon>>, req: Request<Body>) -> Response {
         Ok(g) => g,
         Err(r) => return *r,
     };
+    // The agent calls the name it asked for; a key the person swapped in
+    // answers to it. From here on, the key given.
+    let asked = service;
+    let service = granted.secret.clone();
     let (host, rest) = match call_address(&d, &service, &rest, &mut parts.headers) {
         Ok(x) => x,
         Err(r) => return *r,
@@ -311,7 +315,7 @@ async fn handle(State(d): State<Arc<Daemon>>, req: Request<Body>) -> Response {
     let out_headers = response_headers(
         resp.headers(),
         &value,
-        &format!("{own_host}/{service}/{shown_host}"),
+        &format!("{own_host}/{asked}/{shown_host}"),
         &cfg,
     );
 
@@ -332,6 +336,8 @@ fn refused(status: StatusCode, msg: impl Into<String>) -> Refused {
 
 /// What a valid token gets: who holds it, its rules, and the key.
 struct Granted {
+    /// The key the call uses: the one asked for, or the one swapped in.
+    secret: String,
     token_id: String,
     token_label: String,
     rules: Vec<AccessRule>,
@@ -413,15 +419,21 @@ fn authorize(
     // Resolve token + secret under the read lock, then drop it before any I/O.
     let resolved = {
         let vault = d.vault();
-        let auth = vault
-            .authorize(token, service)
-            .map(|r| (r.id.clone(), r.label.clone(), r.rules.clone()));
+        let auth = vault.authorize(token, service).map(|r| {
+            (
+                r.resolve(service).to_string(),
+                r.id.clone(),
+                r.label.clone(),
+                r.rules.clone(),
+            )
+        });
+        let given = auth.as_ref().map(|a| a.0.as_str()).unwrap_or(service);
         let secret = vault
-            .secret(service)
+            .secret(given)
             .map(|r| (r.meta.kind.clone(), r.value.clone()));
         (auth, secret)
     };
-    let (token_id, token_label, rules) = match resolved.0 {
+    let (secret, token_id, token_label, rules) = match resolved.0 {
         Ok(x) => x,
         Err(e) => {
             let id = match &e {
@@ -459,6 +471,7 @@ fn authorize(
         }
     };
     Ok(Granted {
+        secret,
         token_id,
         token_label,
         rules,

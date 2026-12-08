@@ -10,7 +10,7 @@ use gmgo_core::time::{duration_words, human_duration};
 
 use crate::access::{self, Grant, QueueState, Retry};
 use crate::approval::{
-    AgentInfo, ApprovalRequest, Decision, RememberChoice, RememberOffer, Requester,
+    AgentInfo, ApprovalRequest, Decision, RememberChoice, RememberOffer, Requester, Swap, SwapOffer,
 };
 use crate::state::{invalid, locked, Daemon};
 use crate::text::{clock, hex_id};
@@ -48,6 +48,9 @@ pub(crate) struct Ask<'a> {
     rules: Option<&'a [AccessRule]>,
     /// See [`ApprovalRequest::picked`].
     picked: Option<String>,
+    /// The person may give other keys of the same type in place of these
+    /// ([`ApprovalRequest::swappable`]).
+    swappable: bool,
 }
 
 impl<'a> Ask<'a> {
@@ -65,7 +68,15 @@ impl<'a> Ask<'a> {
             fingerprint: None,
             rules: None,
             picked: None,
+            swappable: false,
         }
+    }
+
+    /// Offer the person other keys of the same type in place of the ones
+    /// asked for; the caller then uses [`Daemon::approve_with`]'s swap.
+    pub(crate) fn swappable(mut self) -> Self {
+        self.swappable = true;
+        self
     }
 
     pub(crate) fn picked(mut self, how: Option<String>) -> Self {
@@ -145,6 +156,7 @@ impl Daemon {
         fingerprint: Option<&str>,
         program_wide: bool,
         secs: u64,
+        swap: &Swap,
     ) -> (Approved, String) {
         let t = now();
         // Proxy-token sessions are bound to their rules (later tokens may have
@@ -172,6 +184,7 @@ impl Daemon {
             rules: rules.map(<[AccessRule]>::to_vec),
             fingerprint,
             address: None,
+            swap: swap.clone(),
         };
         let note = match g.expires_at {
             Some(_) => format!("remembered for {} as {}", human_duration(secs), g.id),
@@ -211,13 +224,23 @@ impl Daemon {
         res
     }
 
-    /// [`Daemon::approve_unlogged`], refused while the audit log cannot be
-    /// written (before asking, and if the "allowed" entry itself failed).
+    /// [`Daemon::approve_with`] for a request whose keys can't be swapped.
     pub(crate) async fn approve(
         &self,
         ask: Ask<'_>,
         who: &Requester,
     ) -> Result<Approved, Response> {
+        self.approve_with(ask, who).await.map(|(a, _)| a)
+    }
+
+    /// [`Daemon::approve_unlogged`], refused while the audit log cannot be
+    /// written (before asking, and if the "allowed" entry itself failed).
+    /// With the keys the person gave in place of those asked for, if any.
+    pub(crate) async fn approve_with(
+        &self,
+        ask: Ask<'_>,
+        who: &Requester,
+    ) -> Result<(Approved, Swap), Response> {
         let down = || {
             Response::err(
                 ErrorCode::Denied,
@@ -244,7 +267,11 @@ impl Daemon {
     /// Allow all or an earlier queue decision already covers the request. Agent
     /// requests nobody answers are queued, and the caller gets
     /// [`ErrorCode::Pending`]. Every decision is audited.
-    async fn approve_unlogged(&self, ask: Ask<'_>, who: &Requester) -> Result<Approved, Response> {
+    async fn approve_unlogged(
+        &self,
+        ask: Ask<'_>,
+        who: &Requester,
+    ) -> Result<(Approved, Swap), Response> {
         let Ask {
             action,
             title,
@@ -253,7 +280,9 @@ impl Daemon {
             fingerprint,
             rules,
             picked,
+            swappable,
         } = ask;
+        let none = Swap::new;
         let t = now();
         let program_wide = PROGRAM_WIDE.contains(&action);
         let secret_field = (!secrets.is_empty()).then(|| secrets.join(","));
@@ -275,7 +304,7 @@ impl Daemon {
                 *until = t + window;
                 drop(until);
                 audit_as("allowed", " (app unlocked)");
-                return Ok(Approved::Once);
+                return Ok((Approved::Once, none()));
             }
         }
 
@@ -291,11 +320,14 @@ impl Daemon {
                 grants
                     .iter()
                     .find(|g| g.covers(action, agent, secrets, rules, fingerprint.as_deref()))
-                    .map(|g| (g.id.clone(), g.session_end(t)))
+                    .map(|g| (g.id.clone(), g.session_end(t), g.swap.clone()))
             };
-            if let Some((id, until)) = found {
-                audit_as("allowed", &format!(" (remembered approval {id})"));
-                return Ok(Approved::Session { until });
+            if let Some((id, until, swap)) = found {
+                audit_as(
+                    "allowed",
+                    &format!(" (remembered approval {id}{})", swap_note(&swap)),
+                );
+                return Ok((Approved::Session { until }, swap));
             }
         }
 
@@ -305,7 +337,7 @@ impl Daemon {
         let queued = queue_key.as_ref().map(|(a, fp)| (*a, fp.as_str()));
         if let Some(until) = self.approve_away(action, &title, secrets, who, queued) {
             audit_as("allowed", " (Allow all)");
-            return Ok(Approved::Away { until });
+            return Ok((Approved::Away { until }, none()));
         }
 
         // 4. The agent is sending a request again that was queued earlier.
@@ -340,6 +372,7 @@ impl Daemon {
                                 Some(fp),
                                 program_wide,
                                 secs,
+                                &none(),
                             );
                             (a, format!(", {note}"))
                         }
@@ -349,7 +382,7 @@ impl Daemon {
                         "allowed",
                         &format!(" (approved in the queue as {id}{note})"),
                     );
-                    return Ok(approved);
+                    return Ok((approved, none()));
                 }
                 None => {}
             }
@@ -366,6 +399,11 @@ impl Daemon {
                     agent: program.unwrap_or_else(|| a.label()),
                 }
             });
+        let swappable = if swappable && !covers_every_key(secrets) {
+            self.swap_offers(secrets)
+        } else {
+            Vec::new()
+        };
         let req = ApprovalRequest {
             id: format!("apr_{}", hex_id()),
             action: action.to_string(),
@@ -375,10 +413,15 @@ impl Daemon {
             created_at: t,
             remember: offer.clone(),
             picked: picked.clone(),
+            swappable: swappable.clone(),
         };
-        let to_queue = queue_key
-            .as_ref()
-            .map(|(_, fp)| access::queued(req.clone(), fp.clone(), secrets, rules, t));
+        // A queued request is answered with Resolve, which takes no swap:
+        // its prompt offers none.
+        let to_queue = queue_key.as_ref().map(|(_, fp)| {
+            let mut queued = req.clone();
+            queued.swappable.clear();
+            access::queued(queued, fp.clone(), secrets, rules, t)
+        });
 
         // If the caller goes away mid-approval (an agent giving up), queue the
         // request like an unanswered one, or at least leave an audit trace.
@@ -416,12 +459,32 @@ impl Daemon {
             let window = self.settings().touch_id_secs;
             *locked(&self.gui_unlocked_until) = now() + window;
         }
-        match decision {
-            Decision::Approved => {
-                audit_as("allowed", "");
-                Ok(Approved::Once)
+        let (remember_secs, swap) = match decision {
+            Decision::Approved => (None, none()),
+            Decision::ApprovedFor(secs) => (Some(secs), none()),
+            Decision::Swapped { secs, swap } => {
+                // The app sends it; the gate holds it to what was offered.
+                if let Some((asked, given)) = swap.iter().find(|(asked, given)| {
+                    !swappable
+                        .iter()
+                        .any(|o| &o.asked == *asked && o.choices.contains(given))
+                }) {
+                    audit_as("denied", &format!(" ({given} can't stand in for {asked})"));
+                    return Err(Response::err(
+                        ErrorCode::Denied,
+                        format!("not approved: {given} can't stand in for {asked}"),
+                    ));
+                }
+                (secs, swap)
             }
-            Decision::ApprovedFor(secs) => match (agent, &offer) {
+            other => return self.not_approved(other, to_queue, &audit_as),
+        };
+        match remember_secs {
+            None => {
+                audit_as("allowed", &swap_note(&swap));
+                Ok((Approved::Once, swap))
+            }
+            Some(secs) => match (agent, &offer) {
                 (Some(agent), Some(o)) if o.allows(secs) => {
                     let (approved, note) = self.remember(
                         action,
@@ -431,16 +494,28 @@ impl Daemon {
                         fingerprint.as_deref(),
                         program_wide,
                         secs,
+                        &swap,
                     );
-                    audit_as("allowed", &format!(" ({note})"));
-                    Ok(approved)
+                    audit_as("allowed", &format!(" ({note}){}", swap_note(&swap)));
+                    Ok((approved, swap))
                 }
                 // A duration that was not offered counts as "once".
                 _ => {
-                    audit_as("allowed", "");
-                    Ok(Approved::Once)
+                    audit_as("allowed", &swap_note(&swap));
+                    Ok((Approved::Once, swap))
                 }
             },
+        }
+    }
+
+    /// The answer was no, or nobody gave one.
+    fn not_approved(
+        &self,
+        decision: Decision,
+        to_queue: Option<access::Queued>,
+        audit_as: &dyn Fn(&str, &str),
+    ) -> Result<(Approved, Swap), Response> {
+        match decision {
             Decision::NoAnswer => match to_queue {
                 Some(item) => match self.park(item, "no answer") {
                     Ok(id) => Err(pending(&id)),
@@ -464,7 +539,37 @@ impl Daemon {
                     format!("not approved: {why}"),
                 ))
             }
+            Decision::Approved | Decision::ApprovedFor(_) | Decision::Swapped { .. } => Err(
+                Response::err(ErrorCode::Internal, "an approval was taken for a refusal"),
+            ),
         }
+    }
+
+    /// For each key asked for, the other keys of its type the person may
+    /// give instead.
+    fn swap_offers(&self, secrets: &[String]) -> Vec<SwapOffer> {
+        let all = self.vault().list_secrets();
+        let api = |name: &str| {
+            all.iter()
+                .find(|m| m.name == name)
+                .map(|m| matches!(m.kind, gmgo_core::model::SecretKind::Api(_)))
+        };
+        secrets
+            .iter()
+            .filter_map(|asked| {
+                let kind = api(asked)?;
+                let choices: Vec<String> = all
+                    .iter()
+                    .filter(|m| &m.name != asked)
+                    .filter(|m| matches!(m.kind, gmgo_core::model::SecretKind::Api(_)) == kind)
+                    .map(|m| m.name.clone())
+                    .collect();
+                (!choices.is_empty()).then(|| SwapOffer {
+                    asked: asked.clone(),
+                    choices,
+                })
+            })
+            .collect()
     }
 
     /// The user's answer to a queued request. Approving always runs the
@@ -537,6 +642,7 @@ impl Daemon {
                 created_at: now(),
                 remember: None,
                 picked: original.picked.clone(),
+                swappable: Vec::new(),
             })
             .await;
         if !decision.is_approved() {
@@ -579,4 +685,42 @@ fn pending(id: &str) -> Response {
              it goes through once the user approves it in gmgo."
         ),
     )
+}
+
+/// For the audit log: which keys stood in for which.
+fn swap_note(swap: &Swap) -> String {
+    if swap.is_empty() {
+        return String::new();
+    }
+    let pairs: Vec<String> = swap
+        .iter()
+        .map(|(asked, given)| format!("{given} for {asked}"))
+        .collect();
+    format!(" (gave {})", pairs.join(", "))
+}
+
+/// The keys given for `asked`: each swapped one in its place, once each.
+pub(crate) fn given_names(asked: &[String], swap: &Swap) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in asked {
+        let g = swap.get(a).unwrap_or(a);
+        if !out.contains(g) {
+            out.push(g.clone());
+        }
+    }
+    out
+}
+
+/// Rules that name a key asked for name the key given instead.
+pub(crate) fn given_rules(rules: &[AccessRule], swap: &Swap) -> Vec<AccessRule> {
+    rules
+        .iter()
+        .cloned()
+        .map(|mut r| {
+            if let Some(g) = r.secret.as_ref().and_then(|s| swap.get(s)) {
+                r.secret = Some(g.clone());
+            }
+            r
+        })
+        .collect()
 }

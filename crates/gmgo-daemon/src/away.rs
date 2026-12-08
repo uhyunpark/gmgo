@@ -88,6 +88,7 @@ impl Daemon {
                 created_at: now(),
                 remember: None,
                 picked: None,
+                swappable: Vec::new(),
             })
             .await;
         if !decision.is_approved() {

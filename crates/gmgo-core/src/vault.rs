@@ -22,7 +22,10 @@ use crate::projects::Project;
 use crate::settings::Settings;
 use crate::{now, Error, Result};
 
+mod history;
 mod projects;
+
+pub use history::{DeletedView, EarlierView, KEEP_SECS};
 
 pub const TOKEN_PREFIX: &str = "gmgo_";
 /// `gmgo_` + 43 chars of base64url (32 random bytes).
@@ -51,6 +54,13 @@ struct VaultData {
     /// Approvals kept past a restart ("1 day", "Always"). Never in a backup.
     #[serde(default)]
     approvals: Vec<SavedApproval>,
+    /// Secrets deleted in the last [`KEEP_SECS`]. Never in a backup.
+    #[serde(default)]
+    deleted: Vec<history::DeletedSecret>,
+    /// Values secrets had before, by secret, newest first, kept
+    /// [`KEEP_SECS`]. Never in a backup.
+    #[serde(default)]
+    earlier: BTreeMap<String, Vec<history::EarlierValue>>,
 }
 
 pub struct Vault {
@@ -92,6 +102,8 @@ pub struct NewToken {
     pub agent: Option<String>,
     /// The process it ends with.
     pub ends_with: Option<TokenProcess>,
+    /// Asked name → key given, when the person swapped a key.
+    pub aliases: BTreeMap<String, String>,
 }
 
 impl NewToken {
@@ -191,8 +203,10 @@ impl Vault {
             data,
             unsaved: AtomicBool::new(false),
         };
-        // A key from a vault that kept an address with it loses the address.
-        if v.drop_key_addresses() {
+        // A key from a vault that kept an address with it loses the address,
+        // and what was kept past its time goes.
+        let purged = v.purge_expired();
+        if v.drop_key_addresses() || purged {
             // A failed save is retried by the next one ([`Self::unsaved`]);
             // in memory the keys have no address either way.
             let _ = v.save();
@@ -347,6 +361,27 @@ impl Vault {
 
     /// The secret that already holds exactly this value, if any (an import
     /// reuses it instead of storing the value twice).
+    /// Names that hold the same value, two or more to a group, by name.
+    pub fn same_values(&self) -> Vec<Vec<String>> {
+        let mut groups: Vec<Vec<String>> = Vec::new();
+        let records: Vec<&SecretRecord> = self.data.secrets.values().collect();
+        for (i, r) in records.iter().enumerate() {
+            if groups.iter().any(|g| g.contains(&r.meta.name)) {
+                continue;
+            }
+            let mut g: Vec<String> = records[i..]
+                .iter()
+                .filter(|o| o.value == r.value)
+                .map(|o| o.meta.name.clone())
+                .collect();
+            if g.len() > 1 {
+                g.sort();
+                groups.push(g);
+            }
+        }
+        groups
+    }
+
     pub fn find_by_value(&self, value: &str) -> Option<String> {
         self.data
             .secrets
@@ -396,6 +431,12 @@ impl Vault {
             .transpose()?;
         if let (Some(i), Some(old)) = (&info, &old_info) {
             self.drop_left_projects(name, old, i);
+        }
+        if let Some(old) = self.data.secrets.get(name) {
+            if old.value != value {
+                let kept = old.value.clone();
+                self.keep_earlier(name, kept);
+            }
         }
         let t = now();
         let (outcome, created_at, info) = match self.data.secrets.get(name) {
@@ -629,24 +670,41 @@ impl Vault {
         Ok((meta, rep))
     }
 
+    /// Delete a secret: it waits in Recently deleted for [`KEEP_SECS`],
+    /// with the folders that used it, for [`Self::restore_deleted`].
     pub fn remove_secret(&mut self, name: &str) -> Result<()> {
-        self.data
+        let record = self
+            .data
             .secrets
             .remove(name)
             .ok_or_else(|| Error::SecretNotFound(name.to_string()))?;
         // A folder must not go on naming a secret that is gone (or one added
         // later under the same name).
-        for vars in self.data.bindings.values_mut() {
-            vars.retain(|_, b| b.secret != name);
+        let mut used = Vec::new();
+        for (folder, vars) in self.data.bindings.iter_mut() {
+            vars.retain(|var, b| {
+                if b.secret == name {
+                    used.push((folder.clone(), var.clone(), b.clone()));
+                }
+                b.secret != name
+            });
         }
+        self.data.deleted.push(history::DeletedSecret {
+            id: history::new_id("del"),
+            record,
+            deleted_at: now(),
+            bindings: used,
+            earlier: self.data.earlier.remove(name).unwrap_or_default(),
+        });
         self.data.bindings.retain(|_, v| !v.is_empty());
         // Nor may an agent keep an approval for it, or a token: either would
         // reach a secret added later under this name (by anyone, unasked).
-        self.data
-            .approvals
-            .retain(|a| !a.secrets.iter().any(|s| s == name));
+        self.data.approvals.retain(|a| {
+            !a.secrets.iter().any(|s| s == name) && !a.swap.values().any(|s| s == name)
+        });
         for t in self.data.tokens.values_mut() {
             t.scopes.retain(|s| s != name);
+            t.aliases.retain(|_, given| given != name);
         }
         self.data.tokens.retain(|_, t| !t.scopes.is_empty());
         self.save()
@@ -785,9 +843,15 @@ impl Vault {
             ends_on_lock,
             agent,
             ends_with,
+            aliases,
         } = spec;
         let before = self.data.clone();
         self.validate_scopes(&scopes)?;
+        if let Some(given) = aliases.values().find(|g| !scopes.contains(g)) {
+            return Err(Error::InvalidConfig(format!(
+                "{given} is given in place of another key but is not one of the token's keys"
+            )));
+        }
         crate::rules::validate_rules(&rules, &scopes)?;
         let token = Zeroizing::new(format!(
             "{TOKEN_PREFIX}{}",
@@ -806,6 +870,7 @@ impl Vault {
             ends_on_lock,
             agent,
             ends_with,
+            aliases,
         };
         self.data.tokens.insert(id, record.clone());
         self.save_or_undo(before)?;
@@ -894,6 +959,24 @@ impl Vault {
         self.save()
     }
 
+    /// Revoke every token issued to one agent program, with one save.
+    /// Returns the ids revoked.
+    pub fn revoke_agent_tokens(&mut self, agent: &str) -> Result<Vec<String>> {
+        let ids: Vec<String> = self
+            .data
+            .tokens
+            .iter()
+            .filter(|(_, t)| t.agent.as_deref() == Some(agent))
+            .map(|(id, _)| id.clone())
+            .collect();
+        if ids.is_empty() {
+            return Ok(ids);
+        }
+        self.data.tokens.retain(|id, _| !ids.contains(id));
+        self.save()?;
+        Ok(ids)
+    }
+
     /// Lock: revoke every token issued for a work session. Returns how many.
     pub fn revoke_session_tokens(&mut self) -> Result<usize> {
         let before = self.data.tokens.len();
@@ -934,7 +1017,7 @@ impl Vault {
         if rec.is_expired(now()) {
             return Err(TokenError::Expired(rec.id.clone()));
         }
-        if !rec.allows(secret) {
+        if !rec.allows(rec.resolve(secret)) {
             return Err(TokenError::OutOfScope {
                 id: rec.id.clone(),
                 secret: secret.to_string(),

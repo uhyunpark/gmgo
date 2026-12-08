@@ -68,6 +68,8 @@ function describe(e: AuditEntry): Described {
       return { icon: "Clock", title: `Approval ${e.outcome}`, sub: d };
     case "approval.queue":
       return { icon: "Clock", title: "Waiting for you", sub: d };
+    case "agent.end":
+      return { icon: "X", title: "Agent's access ended", sub: d };
     case "approval.forget":
       return { icon: "X", title: "Remembered approval forgotten", sub: d };
     case "secret.create":
@@ -86,6 +88,10 @@ function describe(e: AuditEntry): Described {
       return { icon: "MapPin", title: "A folder uses it", sub: d };
     case "secret.unbind":
       return { icon: "MapPin", title: "A folder no longer uses it", sub: d };
+    case "secret.restore":
+      return { icon: "RefreshCw", title: "Restored from Recently deleted", sub: d };
+    case "secret.purge":
+      return { tile: "is-critical", icon: "Trash2", title: "Deleted for good", sub: d };
     case "secret.remove":
       return { tile: "is-critical", icon: "Trash2", title: "Deleted", sub: d };
     case "token.issue":

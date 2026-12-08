@@ -14,7 +14,7 @@ use gmgo_core::{now, Error};
 use zeroize::Zeroizing;
 
 use crate::approval::Requester;
-use crate::gate::{Approved, Ask};
+use crate::gate::{given_names, given_rules, Approved, Ask};
 use crate::state::{describe_clashes, err, invalid, Daemon};
 use crate::text::{clip, shell_words};
 use crate::tokens::{rule_lines, rules_suffix};
@@ -253,11 +253,15 @@ impl Daemon {
                 "command": command,
                 "ttl": run_ttl,
                 "rules": rules,
-            }));
-        let approved = match self.approve(ask, who).await {
+            }))
+            .swappable();
+        let (approved, swap) = match self.approve_with(ask, who).await {
             Ok(a) => a,
             Err(r) => return r,
         };
+        // A key the person swapped in gives its value under the variable,
+        // and its proxy token answers to the name the command calls.
+        let key = |name: &str| swap.get(name).cloned().unwrap_or_else(|| name.to_string());
         let run_ttl = match approved.until() {
             Some(until) => run_ttl.min(until.saturating_sub(now()).max(60)),
             None => run_ttl,
@@ -273,13 +277,15 @@ impl Daemon {
                     let value = match &b.template {
                         Some(t) => {
                             for name in b.secrets() {
-                                if let Some(r) = v.secret(&name) {
+                                if let Some(r) = v.secret(&key(&name)) {
                                     mask.push(r.value.clone());
                                 }
                             }
-                            render_template(t, |name| v.secret(name).map(|r| r.value.as_str()))
+                            render_template(t, |name| {
+                                v.secret(&key(name)).map(|r| r.value.as_str())
+                            })
                         }
-                        None => v.secret(&b.secret).map(|r| r.value.clone()),
+                        None => v.secret(&key(&b.secret)).map(|r| r.value.clone()),
                     };
                     match value {
                         Some(value) => {
@@ -309,11 +315,16 @@ impl Daemon {
             let label = format!("run: {}", clip(&cmdline, 80));
             let issued = self.vault_mut().issue_token(NewToken {
                 ttl_secs: Some(run_ttl),
-                rules: rules.clone(),
+                rules: given_rules(&rules, &swap),
                 ends_on_lock: true,
                 agent: who.agent().and_then(|a| a.program()),
                 ends_with,
-                ..NewToken::new(label.clone(), proxy.clone())
+                aliases: swap
+                    .iter()
+                    .filter(|(a, _)| proxy.contains(a))
+                    .map(|(a, g)| (a.clone(), g.clone()))
+                    .collect(),
+                ..NewToken::new(label.clone(), given_names(&proxy, &swap))
             });
             match issued {
                 Ok(t) => {
@@ -331,8 +342,8 @@ impl Daemon {
                             .actor(who.label())
                             .detail(format!(
                                 "scopes={} label={label}{}",
-                                proxy.join(","),
-                                rules_suffix(&rules)
+                                given_names(&proxy, &swap).join(","),
+                                rules_suffix(&given_rules(&rules, &swap))
                             )),
                     );
                     token_id = Some(t.record.id);
@@ -346,11 +357,22 @@ impl Daemon {
             .chain(files.iter().map(|b| (b, "file ")));
         for (b, how) in injected {
             for name in b.secrets() {
+                // Credited to the key whose value went, the one swapped in.
+                let given = key(&name);
+                let asked = if given == name {
+                    String::new()
+                } else {
+                    format!(" (asked for {name})")
+                };
                 self.audit(
                     AuditEvent::new("run.inject", "ok")
-                        .secret(&name)
+                        .secret(&given)
                         .actor(who.label())
-                        .detail(format!("{how}${} for {}", b.var, clip(&cmdline, 120))),
+                        .detail(format!(
+                            "{how}${} for {}{asked}",
+                            b.var,
+                            clip(&cmdline, 120)
+                        )),
                 );
             }
         }

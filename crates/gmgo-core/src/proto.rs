@@ -115,6 +115,37 @@ pub enum Request {
     RevokeToken {
         id: String,
     },
+    /// From the app only: names that hold the same value, by group.
+    ListSameValues,
+    /// From the app only: secrets deleted in the last 30 days, newest first.
+    ListDeleted,
+    /// From the app only: put a deleted secret back.
+    RestoreDeleted {
+        id: String,
+    },
+    /// From the app only: remove a deleted secret for good.
+    PurgeDeleted {
+        id: String,
+    },
+    /// From the app only: when a secret's earlier values were replaced.
+    ListEarlierValues {
+        name: String,
+    },
+    /// *approval*, from the app only, as Reveal asks.
+    RevealEarlierValue {
+        name: String,
+        id: String,
+    },
+    /// *approval*, from the app only: make an earlier value current again.
+    RestoreEarlierValue {
+        name: String,
+        id: String,
+    },
+    /// End everything one agent program (`claude`) holds: its proxy tokens
+    /// and its remembered approvals, in one go. Its waiting requests stay.
+    EndAgentAccess {
+        agent: String,
+    },
     /// *approval* – resolve `env` secrets and/or mint a short-lived proxy
     /// token for the `proxy` keys, for `gmgo run`.
     PrepareRun {
@@ -430,6 +461,13 @@ pub struct AwayReport {
     pub started_at: Option<u64>,
     pub ended_at: Option<u64>,
     pub allowed: Vec<AwayEntry>,
+}
+
+/// What [`Request::EndAgentAccess`] ended.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EndedAccess {
+    pub tokens: usize,
+    pub approvals: usize,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

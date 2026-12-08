@@ -887,13 +887,77 @@ test("reveal is hidden when switching secrets", async (p) => {
   assert.doesNotMatch(await p.content(), /value-of-/);
 });
 
-test("delete asks first", async (p) => {
+test("delete asks first, and the secret waits in Recently deleted until restored", async (p) => {
+  const nav = '.nav-item[title="Recently deleted"]';
+  assert.equal(await p.locator(nav).count(), 0, "no trash to visit while nothing is deleted");
   await p.click("tr[data-name=stripe]");
   await p.click("#detail-col >> text=Delete…");
   assert.equal((await ops(p, "remove_secret")).length, 0);
+  assert.match(
+    await p.textContent("#detail-col .danger-zone"),
+    /Delete stripe\? It stays in Recently deleted for 30 days\./,
+  );
   await p.click("#detail-col .danger-zone >> text=/^Delete$/");
   assert.deepEqual(await waitOp(p, "remove_secret"), [{ op: "remove_secret", name: "stripe" }]);
+  await p.waitForSelector(nav);
+  assert.equal(await p.textContent(`${nav} .gm-count`), "1");
+  await p.click(nav);
+  const row = "#trash-page .notice-row";
+  assert.match(await p.textContent(row), /stripe.*API key · deleted just now/);
+  await p.click(`${row} >> text=Restore`);
+  assert.deepEqual(await waitOp(p, "restore_deleted"), [
+    { op: "restore_deleted", id: "del_stripe" },
+  ]);
+  await p.waitForSelector("tr[data-name=stripe]");
+  assert.equal(await p.locator(nav).count(), 0);
 });
+
+test("Delete now asks, then removes a deleted secret for good", async (p) => {
+  await p.evaluate(() => {
+    const t = Math.floor(Date.now() / 1000) - 2 * 86400;
+    window.__deleted.push({
+      id: "del_old",
+      name: "staging-db",
+      kind: { type: "env" },
+      deleted_at: t,
+      purge_at: t + 30 * 86400,
+    });
+    window.__emit("gmgo://vault-changed");
+  });
+  await p.click('.nav-item[title="Recently deleted"]');
+  await p.click("#trash-page >> text=Delete now…");
+  assert.equal((await ops(p, "purge_deleted")).length, 0);
+  assert.match(await p.textContent("#trash-page"), /Delete staging-db for good\?/);
+  await p.click("#trash-page >> text=/^Delete$/");
+  assert.deepEqual(await waitOp(p, "purge_deleted"), [{ op: "purge_deleted", id: "del_old" }]);
+  await p.waitForSelector("#trash-page >> text=Nothing deleted in the last 30 days.");
+});
+
+test(
+  "an earlier value shows only when asked and can be put back",
+  async (p) => {
+    await p.click("tr[data-name=openai]");
+    const section = "#earlier-values";
+    await p.waitForSelector(section);
+    assert.match(await p.textContent(section), /Earlier values.*Kept 30 days.*Replaced 3 days ago/);
+    assert.doesNotMatch(await p.textContent(section), /sk-old-dummy/);
+    await p.click(`${section} >> text=Reveal`);
+    assert.deepEqual(await waitOp(p, "reveal_earlier_value"), [
+      { op: "reveal_earlier_value", name: "openai", id: "val_1" },
+    ]);
+    assert.equal(await p.textContent(`${section} .earlier-value`), "sk-old-dummy");
+    await p.click(`${section} >> text=Hide`);
+    assert.equal(await p.locator(`${section} .earlier-value`).count(), 0);
+    await p.click(`${section} >> text=Restore…`);
+    assert.deepEqual(await waitOp(p, "restore_earlier_value"), [
+      { op: "restore_earlier_value", name: "openai", id: "val_1" },
+    ]);
+  },
+  {
+    init: `{ const t = Math.floor(Date.now() / 1000) - 3 * 86400;
+      window.__earlier = { openai: [{ id: "val_1", replaced_at: t, purge_at: t + 30 * 86400, value: "sk-old-dummy" }] }; }`,
+  },
+);
 
 test("markup in a note stays text", async (p) => {
   await p.click("tr[data-name=db-prod]");
@@ -1431,6 +1495,55 @@ test("approval: Allow without a duration is once", async (p) => {
   ]);
 });
 
+test("approval: the person can give another key of the type asked for", async (p) => {
+  await emit(p, "gmgo://approval-request", {
+    ...tokenReq,
+    title: "Issue a proxy token for openai",
+    swappable: [{ asked: "openai", choices: ["openai-work", "stripe"] }],
+  });
+  await p.waitForSelector("#approval .gm-sheet-foot .btn-primary:enabled");
+  const key = "#approval .ap-key";
+  assert.equal((await p.textContent(key)).trim(), "openai");
+  assert.equal(await p.isVisible("#approval >> text=claude asked for openai"), false);
+  await p.click(key);
+  await p.click('#approval .gm-select-list [role=option]:has-text("openai-work")');
+  assert.equal((await p.textContent(key)).trim(), "openai-work");
+  assert.equal(await p.isVisible("#approval >> text=claude asked for openai"), true);
+  await p.click("#approval .gm-sheet-foot .btn-primary");
+  assert.deepEqual(await waitCall(p, "resolve_approval"), [
+    { id: "ap9", approve: true, rememberSecs: null, swap: { openai: "openai-work" } },
+  ]);
+});
+
+test("approval: back to the key asked for sends no swap", async (p) => {
+  await emit(p, "gmgo://approval-request", {
+    ...tokenReq,
+    swappable: [{ asked: "openai", choices: ["stripe"] }],
+  });
+  await p.waitForSelector("#approval .gm-sheet-foot .btn-primary:enabled");
+  await p.click("#approval .ap-key");
+  await p.click('#approval .gm-select-list [role=option]:has-text("stripe")');
+  await p.click("#approval .ap-key");
+  await p.click('#approval .gm-select-list [role=option]:has-text("openai")');
+  await p.click("#approval .gm-sheet-foot .btn-primary");
+  assert.deepEqual(await waitCall(p, "resolve_approval"), [
+    { id: "ap9", approve: true, rememberSecs: null },
+  ]);
+});
+
+test(
+  "a queued request offers no other key: its answer can't carry one",
+  async (p) => {
+    await p.click('.nav-item[title="Agent access"]');
+    await p.click(".queue-row >> text=Review");
+    await p.waitForSelector("#approval .gm-sheet-foot .btn-primary");
+    assert.equal(await p.locator("#approval .ap-key").count(), 0);
+  },
+  {
+    init: `window.__queued = [{ state: "waiting", queued_at: ${now - 300}, request: ${JSON.stringify({ ...req, id: "q1", swappable: [{ asked: "db-prod", choices: ["staging-db"] }] })} }];`,
+  },
+);
+
 test("approval: a run says the value goes to the command, never to the agent", async (p) => {
   await emit(p, "gmgo://approval-request", req);
   // The title already shows the whole command, so it isn't repeated below.
@@ -1730,16 +1843,16 @@ test(
 test("who has access: Revoke sends the right request per row", async (p) => {
   await p.click('.nav-item[title="Agent access"]');
   await settle(p);
-  const rows = p.locator(".access-row:not(.agent-row)");
+  const rows = p.locator(".access-row:not(.agent-row, .is-group)");
   assert.equal(await rows.count(), 2);
   assert.match(
     await rows.nth(1).textContent(),
-    /claude.*may run the same command with db-prod.*Until Lock/,
+    /may run the same command with db-prod.*Until Lock/,
   );
   await rows.nth(0).locator("text=Revoke").click();
   assert.deepEqual(await waitOp(p, "revoke_token"), [{ op: "revoke_token", id: "tok_1a2b3c4d" }]);
   await settle(p);
-  await p.locator(".access-row:not(.agent-row)").nth(1).locator("text=Revoke").click();
+  await p.locator(".access-row:not(.agent-row, .is-group)").nth(1).locator("text=Revoke").click();
   assert.deepEqual(await waitOp(p, "revoke_approval"), [
     { op: "revoke_approval", id: "grant_9c1d" },
   ]);
@@ -1830,16 +1943,60 @@ test(
     await rows.nth(0).locator("text=Review").click();
     assert.match(await p.textContent("#ap-title"), /npm run migrate/);
     await p.keyboard.press("Escape");
-    await p
-      .locator("#alerts-page .notice-row", { hasText: "github expired" })
-      .locator("text=Open")
-      .click();
+    // Two groups: what needs you, then what is only worth tidying.
+    assert.deepEqual(await p.locator("#alerts-page .gm-section-head h3").allTextContents(), [
+      "Needs you3",
+      "Tidy up1",
+    ]);
+    // One action a row; a click elsewhere on it opens the key.
+    const github = p.locator("#alerts-page .notice-row", { hasText: "github expired" });
+    assert.deepEqual(await github.locator(".actions button").allTextContents(), ["Renew"]);
+    assert.equal(await github.getByRole("button", { name: "Remind me later" }).count(), 0);
+    await github.locator(".notice-text").click();
     await settle(p);
     assert.equal(await p.isVisible("#view-secrets"), true);
     assert.equal(await p.textContent("#detail-col h2"), "github");
   },
   { init: queuedInit },
 );
+
+test(
+  "Tidy up names two keys with one value, and a key nobody used in 90 days",
+  async (p) => {
+    await p.click('.nav-item[title="Notifications"]');
+    await settle(p);
+    const tidy = p.locator("#alerts-page section", {
+      has: p.locator("h3", { hasText: "Tidy up" }),
+    });
+    const same = tidy.locator(".notice-row", { hasText: "hold the same value" });
+    // The one used last is kept; the other is the one to delete.
+    assert.match(await same.textContent(), /openai and stripe hold the same value/);
+    assert.match(await same.textContent(), /stripe never used/);
+    const unused = tidy.locator(".notice-row", { hasText: "hasn't been used" });
+    assert.match(await unused.textContent(), /github hasn't been used in \d+ days/);
+    // Delete asks in the row first.
+    await same.getByRole("button", { name: "Delete stripe…" }).click();
+    assert.equal((await ops(p, "remove_secret")).length, 0);
+    await same.locator("text=/^Delete$/").click();
+    assert.deepEqual(await waitOp(p, "remove_secret"), [{ op: "remove_secret", name: "stripe" }]);
+    // The × puts one off.
+    await unused.getByRole("button", { name: "Remind me later" }).click();
+    assert.equal(
+      await p.locator("#alerts-page .notice-row", { hasText: "hasn't been used" }).count(),
+      0,
+    );
+  },
+  {
+    init: `window.__sameValues = [["openai", "stripe"]];
+      window.__mock.secrets.find((s) => s.name === "github").created_at = ${now} - 200 * 86400;`,
+  },
+);
+
+test("an Always approval says since when", async (p) => {
+  await p.click('.nav-item[title="Agent access"]');
+  const left = 'section.gm-section:has(h3:text-is("Who has access")) .access-since';
+  assert.match(await p.textContent(left), /^Until Locksince today$/);
+});
 
 test("no backup: Later hides the notice for a week, Settings keeps a dot", async (p) => {
   await p.click('.nav-item[title="Notifications"]');
@@ -1989,25 +2146,45 @@ test(
       });`,
   },
 );
-test("Who has access names a token by its agent, as it names that agent's approvals", async (p) => {
+test(
+  "a swapped key shows as the key given, for the one asked",
+  async (p) => {
+    await p.click('.nav-item[title="Agent access"]');
+    const section = 'section.gm-section:has(h3:text-is("Who has access"))';
+    const rows = p.locator(`${section} .access-row:not(.is-group) .access-what`);
+    assert.match(await rows.nth(0).textContent(), /^can call openai-work for openai, anthropic/);
+    assert.match(await rows.nth(1).textContent(), /db-prod-replica for db-prod/);
+  },
+  {
+    init: `Object.assign(window.__mock.tokens[0], { scopes: ["openai-work", "anthropic"], aliases: { openai: "openai-work" } });
+      window.__mock.grants[0].swap = { "db-prod": "db-prod-replica" };`,
+  },
+);
+
+test("Who has access puts a token and approvals under their agent, and End all ends them", async (p) => {
   await p.click('.nav-item[title="Agent access"]');
-  const who = await p
-    .locator('section.gm-section:has(h3:text-is("Who has access")) .access-who')
-    .allTextContents();
-  assert.deepEqual(who, ["claude", "claude"]);
+  const section = 'section.gm-section:has(h3:text-is("Who has access"))';
+  // The agent is named once, on its group: not on each row.
+  assert.deepEqual(
+    await p.locator(`${section} .access-row.is-group .access-who`).allTextContents(),
+    ["claude"],
+  );
+  const rows = p.locator(`${section} .access-row:not(.is-group)`);
+  assert.deepEqual(await rows.locator(".access-who").allTextContents(), ["", ""]);
   assert.match(
-    await p.textContent(
-      'section.gm-section:has(h3:text-is("Who has access")) .access-row:first-child .access-what',
-    ),
+    await rows.nth(0).locator(".access-what").textContent(),
     /^can call openai, anthropic/,
   );
   assert.match(
-    await p.getAttribute(
-      'section.gm-section:has(h3:text-is("Who has access")) .access-row:first-child .access-who',
-      "title",
-    ),
+    await rows.nth(0).locator(".access-who").getAttribute("title"),
     /^Token claude-code/,
   );
+  await p.click(`${section} .is-group >> text=End all`);
+  assert.deepEqual(await waitOp(p, "end_agent_access"), [
+    { op: "end_agent_access", agent: "claude" },
+  ]);
+  await p.waitForSelector(`${section} >> text=No agent has access right now.`);
+  assert.match(await p.textContent("#toast"), /Ended claude's 1 token and 1 approval/);
 });
 
 test(

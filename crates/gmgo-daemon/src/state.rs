@@ -295,6 +295,46 @@ impl Daemon {
         g.clone()
     }
 
+    /// End what one agent program holds: its proxy tokens and its remembered
+    /// approvals, each store saved once, with one audit line.
+    fn end_agent_access(&self, agent: &str, who: &Requester) -> Response {
+        let approvals = {
+            let mut g = locked(&self.grants);
+            let before = g.len();
+            g.retain(|x| x.agent_program().as_deref() != Some(agent));
+            before - g.len()
+        };
+        let saved = if approvals > 0 {
+            self.save_grants()
+        } else {
+            Ok(())
+        };
+        let tokens = self.vault_mut().revoke_agent_tokens(agent);
+        let ended = EndedAccess {
+            tokens: tokens.as_ref().map(Vec::len).unwrap_or(0),
+            approvals,
+        };
+        let failed = saved.err().or(tokens.err().map(|e| e.to_string()));
+        self.audit(
+            AuditEvent::new("agent.end", if failed.is_none() { "ok" } else { "error" })
+                .actor(who.label())
+                .detail(format!(
+                    "{agent}: revoked {} tokens, forgot {} remembered approvals",
+                    ended.tokens, ended.approvals
+                )),
+        );
+        match failed {
+            None => Response::ok(&ended),
+            Some(e) => Response::err(
+                ErrorCode::Internal,
+                format!(
+                    "ended for now, but gmgo could not save that ({e}): it comes back when gmgo \
+                     restarts. Fix that, then end it again or Lock."
+                ),
+            ),
+        }
+    }
+
     /// When the app's unlock window ends, if it is open.
     pub fn unlocked_until(&self) -> Option<u64> {
         let u = *locked(&self.gui_unlocked_until);
@@ -506,6 +546,16 @@ impl Daemon {
 
             Request::AllowAll { secs } => self.start_allow_all(secs, &who).await,
 
+            Request::EndAgentAccess { agent } => self.end_agent_access(&agent, &who),
+
+            Request::ListDeleted => self.list_deleted(&who),
+            Request::ListSameValues => self.list_same_values(&who),
+            Request::RestoreDeleted { id } => self.restore_deleted(&id, &who),
+            Request::PurgeDeleted { id } => self.purge_deleted(&id, &who),
+            Request::ListEarlierValues { name } => self.list_earlier(&name, &who),
+            Request::RevealEarlierValue { name, id } => self.reveal_earlier(name, id, who).await,
+            Request::RestoreEarlierValue { name, id } => self.restore_earlier(name, id, who).await,
+
             Request::EndAllowAll => {
                 self.end_allow_all(&who, "ended");
                 Response::ok(&self.away_report())
@@ -515,7 +565,16 @@ impl Daemon {
 
             Request::DismissAwayReport => self.dismiss_away_report(&who),
 
-            Request::ListSecrets => Response::ok(&self.vault().list_secrets()),
+            Request::ListSecrets => {
+                // The app lists every few seconds: deleted and earlier values
+                // go on time while gmgo runs, not only when it starts.
+                if self.vault().has_expired() {
+                    if let Err(e) = self.vault_mut().purge_expired_and_save() {
+                        tracing::warn!("could not save the purge of old values: {e}");
+                    }
+                }
+                Response::ok(&self.vault().list_secrets())
+            }
 
             Request::ListProjects => Response::ok(&self.vault().list_projects()),
 

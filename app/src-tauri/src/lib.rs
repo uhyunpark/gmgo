@@ -231,6 +231,14 @@ fn window_may_send(r: &Request) -> bool {
             | Request::IssueToken { .. }
             | Request::RevokeToken { .. }
             | Request::RevokeApproval { .. }
+            | Request::EndAgentAccess { .. }
+            | Request::ListDeleted
+            | Request::ListSameValues
+            | Request::RestoreDeleted { .. }
+            | Request::PurgeDeleted { .. }
+            | Request::ListEarlierValues { .. }
+            | Request::RevealEarlierValue { .. }
+            | Request::RestoreEarlierValue { .. }
             | Request::ResolveQueued { .. }
             | Request::AllowAll { .. }
             | Request::EndAllowAll
@@ -262,9 +270,12 @@ async fn resolve_approval(
     id: String,
     approve: bool,
     remember_secs: Option<u64>,
+    swap: Option<gmgo_daemon::approval::Swap>,
 ) -> Result<Decision, String> {
     let approver = state.approver.clone();
-    approver.resolve(&id, approve, remember_secs).await
+    approver
+        .resolve(&id, approve, remember_secs, swap.unwrap_or_default())
+        .await
 }
 
 fn start_daemon(

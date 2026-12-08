@@ -342,6 +342,10 @@ pub struct TokenRecord {
     /// command's environment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ends_with: Option<TokenProcess>,
+    /// Keys the person swapped in the approval prompt: the name the agent
+    /// asked for (and calls in its path) → the key it gets.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub aliases: BTreeMap<String, String>,
 }
 
 /// A process by pid and start time, so a reused pid doesn't keep a token.
@@ -354,6 +358,10 @@ pub struct TokenProcess {
 impl TokenRecord {
     pub fn allows(&self, secret: &str) -> bool {
         self.scopes.iter().any(|s| s == "*" || s == secret)
+    }
+    /// The key a call by `asked` uses: the swapped one, else `asked` itself.
+    pub fn resolve<'a>(&'a self, asked: &'a str) -> &'a str {
+        self.aliases.get(asked).map(String::as_str).unwrap_or(asked)
     }
     pub fn is_expired(&self, now: u64) -> bool {
         self.expires_at.is_some_and(|e| now >= e)

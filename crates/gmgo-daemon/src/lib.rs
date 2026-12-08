@@ -19,6 +19,7 @@ mod backups;
 mod bind;
 mod capture;
 mod gate;
+mod history;
 pub mod import;
 pub mod ipc;
 pub mod projects;

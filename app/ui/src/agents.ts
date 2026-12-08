@@ -13,7 +13,7 @@ import {
   type Child,
   type IconName,
 } from "./dom";
-import { ago, DAY, hostOf, timeLeft } from "./format";
+import { ago, DAY, dayLabel, hostOf, plural, timeLeft } from "./format";
 import { awayCard, awayShown, loadAwayReport, openAllowAll } from "./away";
 import { agentsSection, loadAgents, renderAgents } from "./connect";
 import { noticeRow, queueNotice } from "./notices";
@@ -21,7 +21,7 @@ import { closeSheet, openSheet } from "./sheet";
 import { refreshLock, registerView, renderProxy, renderSidebar } from "./sidebar";
 import { changed, loadQueued, loadTokens, onChange, shortActor, state } from "./state";
 import type { ViewOptions } from "./sidebar";
-import type { AccessRule, Grant, IssueTokenResult, Queued, SecretMeta } from "./types";
+import type { AccessRule, EndedAccess, Grant, IssueTokenResult, Queued, SecretMeta } from "./types";
 
 let grants: Grant[] = [];
 
@@ -66,8 +66,13 @@ function ruleText(r: AccessRule) {
   return `${r.secret ? `${r.secret}:` : ""}${methods} ${r.path}`;
 }
 
+/** "openai-work for openai" where the person gave another key than the one asked for. */
+function givenFor(given: string, asked: string | undefined) {
+  return asked && asked !== given ? `${given} for ${asked}` : given;
+}
+
 function grantText(g: Grant) {
-  const secrets = g.secrets.join(", ");
+  const secrets = g.secrets.map((s) => givenFor(g.swap?.[s] ?? s, s)).join(", ");
   switch (g.action) {
     case "issue_token":
       return `may get tokens for ${secrets}`;
@@ -130,11 +135,10 @@ function queueCard() {
       { class: "gm-card-body notice-rows is-compact" },
       state.queued.map((q) =>
         // The card's title says they wait for you; each row says only since when.
-        noticeRow({
-          ...queueNotice(q, reviewed),
-          sub: `asked ${ago(q.queued_at)}`,
-          cls: "queue-row",
-        }),
+        noticeRow(
+          { ...queueNotice(q, reviewed), sub: `asked ${ago(q.queued_at)}`, cls: "queue-row" },
+          { secondary: true },
+        ),
       ),
     ),
   );
@@ -153,7 +157,7 @@ function accessRow(
   who: string,
   title: string,
   what: Child,
-  left: string,
+  left: Child,
   onRevoke: () => void,
 ) {
   return el(
@@ -162,51 +166,115 @@ function accessRow(
     el("span", { class: `access-icon ${cls}` }, icon(ic)),
     el("span", { class: "access-who", text: who, title }),
     el("span", { class: "access-what" }, what),
-    el("span", { class: "access-left", text: left }),
+    el("span", { class: "access-left" }, left),
     button("Revoke", { size: "sm", on: { click: onRevoke } }),
   );
 }
 
+/** An Always approval says since when: Lock is the only end it has. */
+function untilLock(since: number) {
+  const day = dayLabel(since);
+  return el(
+    "span",
+    { class: "access-since" },
+    el("span", { text: "Until Lock" }),
+    el("span", {
+      class: "muted small",
+      text: `since ${/^[TY]/.test(day) ? day.toLowerCase() : day}`,
+    }),
+  );
+}
+
+/** The agent program a grant was given to, as the daemon's `Grant::agent_program`. */
+const grantAgent = (g: Grant) => g.program ?? g.agent?.name ?? null;
+
+async function endAgent(agent: string) {
+  try {
+    const r = await call<EndedAccess>({ op: "end_agent_access", agent });
+    const ended = [
+      r.tokens ? plural(r.tokens, "token") : null,
+      r.approvals ? plural(r.approvals, "approval") : null,
+    ].filter(Boolean);
+    toast(ended.length ? `Ended ${agent}'s ${ended.join(" and ")}` : `${agent} had nothing left`);
+  } catch (e) {
+    toast(errorText(e));
+  }
+  await Promise.all([loadTokens(), loadGrants()]);
+  renderLists();
+  refreshLock();
+  renderProxy();
+  changed();
+}
+
+function groupHead(agent: string) {
+  return el(
+    "div",
+    { class: "access-row is-group" },
+    el("span", { class: "access-icon" }, icon("Bot")),
+    el("span", { class: "access-who", text: agent }),
+    el("span", { class: "gm-spacer" }),
+    button("End all", { size: "sm", on: { click: () => endAgent(agent) } }),
+  );
+}
+
 function accessList() {
-  const rows = [
+  const rows: { agent: string | null; row: HTMLElement }[] = [
     ...state.tokens.map((t) => {
       const rules = t.rules || [];
-      // By the agent, as its approvals are: one agent, not a token name and a program name.
-      return accessRow(
-        "Key",
-        "is-token",
-        t.agent ?? t.label,
-        `Token ${t.label} · ${t.id} · issued ${ago(t.created_at)}`,
-        [
-          `can call ${t.scopes.join(", ")}`,
-          rules.length === 1 ? el("span", { class: "chip", text: ruleText(rules[0]) }) : null,
-          rules.length > 1
-            ? el("span", {
-                class: "chip",
-                text: `${rules.length} rules`,
-                title: rules.map(ruleText).join("\n"),
+      return {
+        agent: t.agent ?? null,
+        // Under its agent's name, as its approvals are; a token issued by hand by its own.
+        row: accessRow(
+          "Key",
+          "is-token",
+          t.agent ? "" : t.label,
+          `Token ${t.label} · ${t.id} · issued ${ago(t.created_at)}`,
+          [
+            `can call ${t.scopes
+              .map((s) => {
+                const asked = Object.entries(t.aliases ?? {}).find(([, g]) => g === s)?.[0];
+                return givenFor(s, asked);
               })
-            : null,
-        ],
-        timeLeft(t.expires_at),
-        () => revoke("revoke_token", t.id),
-      );
+              .join(", ")}`,
+            rules.length === 1 ? el("span", { class: "chip", text: ruleText(rules[0]) }) : null,
+            rules.length > 1
+              ? el("span", {
+                  class: "chip",
+                  text: `${rules.length} rules`,
+                  title: rules.map(ruleText).join("\n"),
+                })
+              : null,
+          ],
+          timeLeft(t.expires_at),
+          () => revoke("revoke_token", t.id),
+        ),
+      };
     }),
-    ...grants.map((g) =>
-      accessRow(
-        "ShieldCheck",
-        "is-grant",
-        shortActor(g.agent_label),
-        g.agent_label,
-        grantText(g),
-        g.expires_at == null ? "Until Lock" : timeLeft(g.expires_at),
-        () => revoke("revoke_approval", g.id),
-      ),
-    ),
+    ...grants.map((g) => {
+      const agent = grantAgent(g);
+      return {
+        agent,
+        row: accessRow(
+          "ShieldCheck",
+          "is-grant",
+          agent ? "" : shortActor(g.agent_label),
+          g.agent_label,
+          grantText(g),
+          g.expires_at == null ? untilLock(g.created_at) : timeLeft(g.expires_at),
+          () => revoke("revoke_approval", g.id),
+        ),
+      };
+    }),
   ];
-  return rows.length
-    ? el("div", {}, rows)
-    : el("p", { class: "muted flush", text: "No agent has access right now." });
+  if (!rows.length)
+    return el("p", { class: "muted flush", text: "No agent has access right now." });
+  const agents = [...new Set(rows.map((r) => r.agent).filter((a): a is string => !!a))].sort();
+  return el(
+    "div",
+    {},
+    agents.flatMap((a) => [groupHead(a), ...rows.filter((r) => r.agent === a).map((r) => r.row)]),
+    rows.filter((r) => !r.agent).map((r) => r.row),
+  );
 }
 
 async function loadGrants() {

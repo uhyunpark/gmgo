@@ -35,8 +35,8 @@ the same commit.
   no address of its own: gmgo never asks the person for one and never saves one an agent gave.
 - gmgo guesses nothing from a name, a variable's or a key's: not a service, an address or which key
   is meant. The person tells the agent which key to use, by its name or its project's, and the agent
-  asks when unsure. An import calls a value an API key only by its shape (`sk-proj-…`), else a
-  password.
+  asks when unsure; in the approval prompt the person can give another key of the same type. An
+  import calls a value an API key only by its shape (`sk-proj-…`), else a password.
 - A folder the person chooses to import from is one project; the folders inside it are part of it.
 - `.env` files are the person's. gmgo reads them to import and never changes them; nothing in the
   app or the docs tells anyone to take values out of them, and gmgo doesn't replace them.

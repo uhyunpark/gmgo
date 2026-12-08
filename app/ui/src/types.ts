@@ -110,6 +110,8 @@ export interface TokenRecord {
   agent?: string;
   /** The process it ends with: `gmgo run`'s own. */
   ends_with?: { pid: number; started: string };
+  /** Keys the person swapped in: the name the agent asked for → the key it gets. */
+  aliases?: Record<string, string>;
 }
 
 export interface IssueTokenResult {
@@ -138,6 +140,27 @@ export interface AwayReport {
 }
 
 /** `lock`. The app answers with an error instead when `not_saved` is set. */
+/** A deleted secret, kept 30 days: no value. */
+export interface DeletedView {
+  id: string;
+  name: string;
+  kind: SecretKind;
+  deleted_at: Secs;
+  purge_at: Secs;
+}
+
+/** When one of a secret's earlier values was replaced: no value. */
+export interface EarlierView {
+  id: string;
+  replaced_at: Secs;
+  purge_at: Secs;
+}
+
+export interface EndedAccess {
+  tokens: number;
+  approvals: number;
+}
+
 export interface LockReport {
   forgot: number;
   revoked_tokens: number;
@@ -246,6 +269,13 @@ export interface ApprovalRequest {
   remember: RememberOffer | null;
   /** How gmgo chose a secret the requester didn't name; shown under the title. */
   picked?: string | null;
+  /** Keys the person may give in place of those asked for; never on a queued request. */
+  swappable?: SwapOffer[];
+}
+
+export interface SwapOffer {
+  asked: string;
+  choices: string[];
 }
 
 export interface Grant {
@@ -262,6 +292,8 @@ export interface Grant {
   rules?: AccessRule[];
   /** Only on a token approval an older vault kept, from when keys had an address: shown as is. */
   address?: string;
+  /** Keys the person swapped in: the name asked for → the key given. */
+  swap?: Record<string, string>;
 }
 
 export type QueueState =
@@ -280,7 +312,8 @@ export type Decision =
   | { decision: "approved" }
   | { decision: "approved_for"; reason: number }
   | { decision: "denied"; reason: string }
-  | { decision: "no_answer" };
+  | { decision: "no_answer" }
+  | { decision: "swapped"; reason: { secs: number | null; swap: Record<string, string> } };
 
 /** `clipboard_status` and the `gmgo://clipboard` event. */
 export interface ClipboardInfo {
@@ -328,8 +361,13 @@ export type DaemonRequest =
         | "audit_verify"
         | "end_allow_all"
         | "away_report"
-        | "dismiss_away_report";
+        | "dismiss_away_report"
+        | "list_deleted"
+        | "list_same_values";
     }
+  | { op: "restore_deleted" | "purge_deleted"; id: string }
+  | { op: "list_earlier_values"; name: string }
+  | { op: "reveal_earlier_value" | "restore_earlier_value"; name: string; id: string }
   | { op: "allow_all"; secs: number }
   | { op: "put_secret"; name: string; kind: SecretKind; value: string; info?: SecretInfoInput }
   | { op: "update_secret_info"; name: string; info: SecretInfoInput }
@@ -343,6 +381,7 @@ export type DaemonRequest =
       rules?: AccessRule[];
     }
   | { op: "revoke_token" | "revoke_approval"; id: string }
+  | { op: "end_agent_access"; agent: string }
   | { op: "resolve_queued"; id: string; approve: boolean; remember_secs?: number | null }
   | { op: "audit_tail"; limit?: number; secret?: string };
 

@@ -29,6 +29,9 @@ pub struct SavedApproval {
     /// the app. gmgo never sets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// Keys the person swapped when approving: asked name → key given.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub swap: std::collections::BTreeMap<String, String>,
 }
 
 impl SavedApproval {

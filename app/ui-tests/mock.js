@@ -177,6 +177,10 @@
   window.__calls = [];
   window.__mock = { secrets, tokens, grants, audit, ev };
   window.__state = { unlocked_until: null, remembered: 1, last_backup_at: null, unbacked: 5 };
+  // vault/history.rs: Recently deleted, and earlier values by secret (no values but the
+  // mock's own, which only reveal_earlier_value hands out).
+  window.__deleted = window.__deleted || [];
+  window.__earlier = window.__earlier || {};
   // away.rs: Allow all's window and what it let through.
   window.__away = window.__away || { until: null, started_at: null, ended_at: null, allowed: [] };
   // agents_scan (AgentsInfo). Everything found is connected unless a test says otherwise.
@@ -522,12 +526,68 @@
             if (x && r.info.projects) x.projects = r.info.projects;
             return ok({});
           }
-          case "remove_secret":
+          case "remove_secret": {
+            const i = secrets.findIndex((x) => x.name === r.name);
+            if (i >= 0) {
+              const [x] = secrets.splice(i, 1);
+              const t = Math.floor(Date.now() / 1000);
+              window.__deleted.unshift({
+                id: `del_${x.name}`,
+                name: x.name,
+                kind: x.kind,
+                deleted_at: t,
+                purge_at: t + 30 * 86400,
+              });
+            }
+            return ok({});
+          }
+          case "list_deleted":
+            return ok(window.__deleted);
+          case "list_same_values":
+            return ok(window.__sameValues || []);
+          case "restore_deleted": {
+            const d = window.__deleted.find((x) => x.id === r.id);
+            if (!d) return { status: "error", code: "invalid", message: "nothing deleted" };
+            if (secrets.some((x) => x.name === d.name))
+              return {
+                status: "error",
+                code: "invalid",
+                message: `${d.name} exists again: rename or delete that one first`,
+              };
+            window.__deleted = window.__deleted.filter((x) => x.id !== r.id);
+            secrets.push({
+              name: d.name,
+              kind: d.kind,
+              created_at: d.deleted_at,
+              updated_at: d.deleted_at,
+            });
+            return ok({ name: d.name });
+          }
+          case "purge_deleted":
+            window.__deleted = window.__deleted.filter((x) => x.id !== r.id);
+            return ok({});
+          case "list_earlier_values":
+            return ok((window.__earlier[r.name] || []).map(({ value, ...v }) => v));
+          case "reveal_earlier_value":
+            return ok({
+              value: (window.__earlier[r.name] || []).find((x) => x.id === r.id)?.value,
+            });
+          case "restore_earlier_value":
             return ok({});
           case "revoke_token":
             return ok({});
           case "revoke_approval":
             return ok({});
+          case "end_agent_access": {
+            // As Grant::agent_program: the program, else the one process's name.
+            const mine = (g) => (g.program ?? g.agent?.name) === r.agent;
+            const t = tokens.filter((x) => x.agent === r.agent).length;
+            const a = grants.filter(mine).length;
+            for (let i = tokens.length - 1; i >= 0; i--)
+              if (tokens[i].agent === r.agent) tokens.splice(i, 1);
+            for (let i = grants.length - 1; i >= 0; i--) if (mine(grants[i])) grants.splice(i, 1);
+            return ok({ tokens: t, approvals: a });
+          }
           case "allow_all": {
             // Touch ID cancelled.
             if (window.__allowAllDenied)
