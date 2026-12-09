@@ -201,6 +201,19 @@ body {
 .list-search .gm-nav-kbd {
   padding-left: 0;
 }
+.list-search-clear {
+  display: none;
+  margin-right: -6px;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+}
+.list-search.has-query .list-search-clear {
+  display: inline-flex;
+}
+.list-search.has-query .gm-nav-kbd {
+  display: none;
+}
 .gm-column.is-narrow .list-search {
   margin: 12px 12px 0;
 }

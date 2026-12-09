@@ -151,6 +151,12 @@ test("the search box filters the list; / goes to it, Esc empties it", async (p) 
   await p.keyboard.press("Escape");
   assert.equal(await p.inputValue("#list-search"), "");
   assert.equal((await rows()).length, 5);
+  assert.equal(await p.isVisible(".list-search-clear"), false, "no × while empty");
+  await p.keyboard.type("stripe");
+  await p.click(".list-search-clear");
+  assert.equal(await p.inputValue("#list-search"), "");
+  assert.equal(await p.evaluate(() => document.activeElement?.id), "list-search");
+  assert.equal((await rows()).length, 5);
 });
 
 test("the + in the corner opens New secret", async (p) => {

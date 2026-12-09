@@ -525,17 +525,18 @@ const searchInput = el("input", {
   autocomplete: "off",
   spellcheck: "false",
 }) as HTMLInputElement;
-searchInput.addEventListener("input", () => {
-  state.query = searchInput.value;
+function setQuery(q: string) {
+  searchInput.value = q;
+  state.query = q;
+  searchBox.classList.toggle("has-query", q !== "");
   renderSecrets();
-});
+}
+searchInput.addEventListener("input", () => setQuery(searchInput.value));
 searchInput.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !searchInput.value) return;
   // The first Esc empties the box; only an empty one lets Esc close things.
   e.stopPropagation();
-  searchInput.value = "";
-  state.query = "";
-  renderSecrets();
+  setQuery("");
 });
 const searchBox = el(
   "label",
@@ -543,6 +544,20 @@ const searchBox = el(
   icon("Search"),
   searchInput,
   el("kbd", { class: "gm-nav-kbd", text: "/" }),
+  button(null, {
+    size: "sm",
+    icon: "X",
+    class: "list-search-clear",
+    "aria-label": "Clear search",
+    title: "Clear search",
+    on: {
+      click: (e: Event) => {
+        e.preventDefault();
+        setQuery("");
+        searchInput.focus();
+      },
+    },
+  }),
 );
 
 export function focusSearch() {
