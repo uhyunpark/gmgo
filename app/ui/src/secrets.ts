@@ -14,6 +14,7 @@ import {
   changed,
   refreshSecrets,
   inProject,
+  matches,
   ofKind,
   project,
   secret,
@@ -32,9 +33,12 @@ const TABS = [
 
 function tabs() {
   const f = state.filter;
+  const q = state.query.trim().toLowerCase();
   const inAccount = state.secrets.filter(
     (s) =>
-      (f.account == null || s.account === f.account) && (!f.project || inProject(s, f.project)),
+      (f.account == null || s.account === f.account) &&
+      (!f.project || inProject(s, f.project)) &&
+      matches(s, q),
   );
   return el(
     "div",
@@ -509,7 +513,46 @@ function folderGone(name: string, missing: string) {
   );
 }
 
+/**
+ * The page's search box is made once, so typing keeps its focus while the list
+ * under it is drawn again.
+ */
+const searchInput = el("input", {
+  type: "search",
+  id: "list-search",
+  placeholder: "Search secrets",
+  "aria-label": "Search secrets",
+  autocomplete: "off",
+  spellcheck: "false",
+}) as HTMLInputElement;
+searchInput.addEventListener("input", () => {
+  state.query = searchInput.value;
+  renderSecrets();
+});
+searchInput.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !searchInput.value) return;
+  // The first Esc empties the box; only an empty one lets Esc close things.
+  e.stopPropagation();
+  searchInput.value = "";
+  state.query = "";
+  renderSecrets();
+});
+const searchBox = el(
+  "label",
+  { class: "input list-search" },
+  icon("Search"),
+  searchInput,
+  el("kbd", { class: "gm-nav-kbd", text: "/" }),
+);
+
+export function focusSearch() {
+  searchInput.focus();
+  searchInput.select();
+}
+
 function emptyText() {
+  const q = state.query.trim();
+  if (q) return `No secret matches \u201c${q}\u201d.`;
   return state.secrets.length
     ? "Nothing here."
     : "Nothing stored yet. Add the API keys and passwords you'd otherwise lose track of.";
@@ -562,22 +605,30 @@ export function renderSecrets() {
             }),
           );
   const body = $("list-body");
+  const typing = document.activeElement === searchInput;
+  const caret = searchInput.selectionStart;
   if (hasDetail) {
-    fill(body, tabs(), items.length ? narrowList(items) : empty());
+    fill(body, searchBox, tabs(), items.length ? narrowList(items) : empty());
   } else {
     fill(
       body,
       el(
         "div",
         { class: "page" },
+        searchBox,
         shown?.missing.length ? folderGone(shown.name, shown.missing[0]) : null,
         tabs(),
-        f.kind === "all" && f.account == null && !f.project
+        f.kind === "all" && f.account == null && !f.project && !state.query.trim()
           ? [setupCard(renderSecrets), attentionCard()]
           : null,
         items.length ? table(items) : empty(),
       ),
     );
+  }
+  // Drawing the page again moves the box, which drops its focus.
+  if (typing) {
+    searchInput.focus();
+    if (caret != null) searchInput.setSelectionRange(caret, caret);
   }
   renderDetail();
 }
@@ -1111,4 +1162,15 @@ function renderDetail() {
 
 export function initSecrets() {
   registerView("secrets", () => renderSecrets());
+  $("list-col").append(
+    button(null, {
+      variant: "primary",
+      icon: "Plus",
+      id: "new-secret-fab",
+      class: "fab",
+      "aria-label": "New secret",
+      title: "New secret (\u2318N)",
+      on: { click: () => openEdit(null) },
+    }),
+  );
 }

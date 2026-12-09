@@ -47,6 +47,7 @@ what you entered, and the app marks what they added.
 ## Quick access
 
 **⌘⌥G** searches from anywhere; **Enter** copies. The clipboard clears itself after 30 seconds.
+In the app, **/** goes to the search box above your secrets, and **+** in the corner adds one.
 
 ## Backups
 

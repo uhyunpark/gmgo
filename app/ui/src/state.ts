@@ -41,6 +41,8 @@ interface State {
   agents: AgentsInfo | null;
   view: View;
   filter: Filter;
+  /** What the Secrets page's search box holds. */
+  query: string;
   selected: string | null;
   /** `allowAll`: when Allow all ends, while it is on. */
   lock: { until: number | null; grants: number; allowAll: number | null };
@@ -62,6 +64,7 @@ export const state: State = {
   agents: null,
   view: "secrets",
   filter: { kind: "all", account: null },
+  query: "",
   selected: null,
   lock: { until: null, grants: 0, allowAll: null },
   clip: { name: null, clearsAt: null },
@@ -158,7 +161,7 @@ export function accountColor(name: string) {
   return accounts().get(name) || 1;
 }
 
-function matches(s: SecretMeta, q: string) {
+export function matches(s: SecretMeta, q: string) {
   if (!q) return true;
   return [
     s.name,
@@ -188,7 +191,10 @@ function inFilter(s: SecretMeta) {
 }
 
 export function visibleSecrets() {
-  return state.secrets.filter(inFilter).sort((a, b) => a.name.localeCompare(b.name));
+  const q = state.query.trim().toLowerCase();
+  return state.secrets
+    .filter((s) => inFilter(s) && matches(s, q))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**

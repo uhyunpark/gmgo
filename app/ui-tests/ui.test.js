@@ -133,6 +133,32 @@ test("copy from a table row", async (p) => {
   assert.equal(await p.isHidden("#detail-col"), true, "copy must not open the panel");
 });
 
+test("the search box filters the list; / goes to it, Esc empties it", async (p) => {
+  await p.keyboard.press("/");
+  assert.equal(await p.evaluate(() => document.activeElement?.id), "list-search");
+  await p.keyboard.type("acme");
+  const rows = () => p.$$eval("#list-body tbody tr", (r) => r.map((x) => x.dataset.name));
+  assert.deepEqual(await rows(), ["anthropic", "db-prod"]);
+  assert.equal(await p.textContent('#list-tabs [data-kind="all"] .gm-filter-count'), "2");
+  assert.equal(
+    await p.isVisible("#list-body .attention-card"),
+    false,
+    "only matches while searching",
+  );
+  assert.equal(await p.evaluate(() => document.activeElement?.id), "list-search");
+  await p.fill("#list-search", "zzz");
+  assert.match(await p.textContent("#list-body"), /No secret matches “zzz”/);
+  await p.keyboard.press("Escape");
+  assert.equal(await p.inputValue("#list-search"), "");
+  assert.equal((await rows()).length, 5);
+});
+
+test("the + in the corner opens New secret", async (p) => {
+  await p.click("#new-secret-fab");
+  await p.waitForSelector("#sheet #f-name");
+  assert.equal(await p.textContent("#sheet-title"), "Add a secret");
+});
+
 test("quick search: Enter copies the first match and hides", async (p) => {
   await emit(p, "gmgo://quick-search");
   assert.equal(await p.evaluate(() => document.activeElement?.id), "palette-input");

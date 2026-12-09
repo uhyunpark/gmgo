@@ -8,7 +8,7 @@ import { banner, button, el, errorText, trapTab } from "./dom";
 import { isEditing, openEdit } from "./edit";
 import { initNotices } from "./notices";
 import { closePalette, initPalette, openPalette, paletteOpen, startQuickSearch } from "./palette";
-import { hideReveal, initSecrets, loadDetailActivity, renderSecrets } from "./secrets";
+import { focusSearch, hideReveal, initSecrets, loadDetailActivity, renderSecrets } from "./secrets";
 import { initSettings, loadSettings } from "./settings";
 import { dropImport } from "./import";
 import {
@@ -88,6 +88,23 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     closePalette();
     showView("settings");
+  }
+  const typing = (e.target as Element | null)?.closest?.(
+    "input, textarea, select, [contenteditable]",
+  );
+  if (
+    e.key === "/" &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !typing &&
+    state.view === "secrets" &&
+    !approvalOpen() &&
+    !sheetOpen() &&
+    !paletteOpen()
+  ) {
+    e.preventDefault();
+    focusSearch();
   }
   if ((e.metaKey || e.ctrlKey) && (key === "k" || key === "f") && !approvalOpen()) {
     e.preventDefault();
