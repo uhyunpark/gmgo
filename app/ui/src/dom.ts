@@ -149,7 +149,14 @@ export function selectMenu(
           class: "gm-menu-item",
           role: "option",
           "aria-selected": String(c.value === current),
-          on: { click: () => pick(c.value) },
+          on: {
+            click: (e: Event) => {
+              // Inside a <label>, WebKit passes the click on to the label's
+              // first control, the trigger, which would open the list again.
+              e.preventDefault();
+              pick(c.value);
+            },
+          },
         },
         lead(c) ?? el("span", { class: "gm-menu-blank", "aria-hidden": "true" }),
         el("span", { text: c.label }),

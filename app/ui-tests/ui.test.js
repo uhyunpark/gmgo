@@ -232,6 +232,22 @@ test("a key's type reads API key or Password, never a service gmgo guessed", asy
   assert.match(await p.textContent("tr[data-name=db-prod] .gm-muted"), /^Password/);
 });
 
+test("picking an account closes the menu, and the label gets no click to reopen it", async (p) => {
+  await p.click("#new-secret");
+  // WebKit hands a click in a <label> on to its control unless the click was
+  // handled: the menu sits in one.
+  await p.evaluate(() => {
+    document.addEventListener("click", (e) => {
+      if (e.target.closest?.("[role=option]")) window.__optionClickHandled = e.defaultPrevented;
+    });
+  });
+  await p.click("#f-account");
+  await p.click('#sheet .gm-select-list [role=option]:has-text("personal")');
+  assert.equal(await p.locator("#sheet .gm-select-list").count(), 0);
+  assert.equal(await p.evaluate(() => window.__optionClickHandled), true);
+  assert.equal((await p.textContent("#f-account")).trim(), "personal");
+});
+
 test("add an API key: a name and a value, every field shown", async (p) => {
   await p.click("#new-secret");
   assert.equal(await p.getAttribute("#f-kind >> text=API key", "aria-pressed"), "true");
