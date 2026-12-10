@@ -1363,21 +1363,51 @@ test("activity names actors briefly and never credits a tokenless call to you", 
 });
 
 test(
-  "activity says when its 12 hours come from fewer entries, and Verify keeps the header's look",
+  "activity opens on Today, a period chip asks from its start, and Show older brings 50 more",
   async (p) => {
     await p.click('.nav-item[title="Activity"]');
     await settle(p);
-    assert.match(await p.textContent("#activity-page .gm-section-head"), /latest 300 entries/);
+    const [first] = await ops(p, "audit_tail");
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    assert.equal(first.since, midnight.getTime() / 1000);
+    assert.equal(
+      await p.getAttribute('#activity-range [data-range="today"]', "aria-pressed"),
+      "true",
+    );
+    await p.click('#activity-range [data-range="all"]');
+    await settle(p);
+    assert.equal((await ops(p, "audit_tail")).at(-1).since, undefined);
+    assert.equal(
+      await p.evaluate(() => document.activeElement?.dataset.range),
+      "all",
+      "focus stays on the chip",
+    );
+    const rows = () => p.locator("#activity-page .gm-event").count();
+    const before = await rows();
+    await p.click("#activity-page-older");
+    assert.ok((await rows()) > before);
     await p.click("#activity-actions >> text=Verify log");
     await waitOp(p, "audit_verify");
     await settle(p);
     assert.equal(await p.getAttribute("#activity-verify", "class"), "gm-sub ok-text");
   },
   {
-    init: `for (let i = 0; i < 300; i++)
-      window.__mock.audit.push(window.__mock.ev(60 + i, "proxy", "200", { secret: "openai" }));`,
+    init: `for (let i = 0; i < 120; i++)
+      window.__mock.audit.push(window.__mock.ev(60 + i, "proxy", "20" + (i % 10), { secret: "openai" }));`,
   },
 );
+
+test("a key's activity opens on All; Today asks from midnight", async (p) => {
+  await p.click("tr[data-name=openai]");
+  await waitOp(p, "audit_tail");
+  assert.equal((await ops(p, "audit_tail")).at(-1).since, undefined);
+  await p.click('#detail-range [data-range="today"]');
+  await settle(p);
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  assert.equal((await ops(p, "audit_tail")).at(-1).since, midnight.getTime() / 1000);
+});
 
 test("rows say which agent created a secret", async (p) => {
   assert.match(await p.textContent("tr[data-name=db-prod] .gm-muted"), /added by claude/);

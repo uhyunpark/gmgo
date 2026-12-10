@@ -1016,11 +1016,16 @@ body {
 .gm-spark-bars {
   display: flex;
   align-items: flex-end;
+  justify-content: flex-end;
+  flex: 1;
+  min-width: 0;
   gap: 3px;
   height: 28px;
 }
+/* 30 days of bars still fit a narrow window: they thin out instead of spilling. */
 .gm-spark-bars > span {
-  width: 8px;
+  flex: 0 1 8px;
+  min-width: 2px;
   min-height: 2px;
   border-radius: 3px 3px 0 0;
   background: var(--series-soft);

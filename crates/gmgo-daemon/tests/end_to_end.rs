@@ -4863,6 +4863,7 @@ async fn last_use_and_activity_per_secret() {
             Request::AuditTail {
                 limit: 50,
                 secret: Some("db".into()),
+                since: None,
             },
             Requester::Internal,
         )
@@ -4870,6 +4871,20 @@ async fn last_use_and_activity_per_secret() {
         .into_result()
         .unwrap();
     assert!(!mine.is_empty());
+    let first = mine.iter().map(|e| e.ts).min().unwrap();
+    let later: AuditTailResult = d
+        .handle(
+            Request::AuditTail {
+                limit: 50,
+                secret: None,
+                since: Some(first + 1_000_000),
+            },
+            Requester::Internal,
+        )
+        .await
+        .into_result()
+        .unwrap();
+    assert!(later.is_empty(), "since leaves out what came before it");
     assert!(mine.iter().all(|e| e
         .event
         .secret

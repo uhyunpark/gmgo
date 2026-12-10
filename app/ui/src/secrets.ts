@@ -4,7 +4,7 @@ import { $, button, copyIcon, el, errorText, icon, toast, fill, type Child } fro
 import { openEdit } from "./edit";
 import { chooseProjectFolder, openProjectEdit } from "./projects";
 import { ago, expiry, plural, shownFolder, until } from "./format";
-import { feed } from "./feed";
+import { feed, rangeChips, rangeStart, type Range } from "./feed";
 import { dismiss, noticeRow, undismissed } from "./notices";
 import { setupCard, setupShowing } from "./setup";
 import { refreshLock, registerView, showView } from "./sidebar";
@@ -192,16 +192,20 @@ export async function removeSecret(name: string) {
 /** A key's activity loads a page at a time; "Show older" asks for one more. */
 const ACTIVITY_PAGE = 20;
 let activityLimit = ACTIVITY_PAGE;
+/** A key's activity opens on All: one key's log is short, and Today is often empty. */
+let activityRange: Range = "all";
 
 export async function loadDetailActivity() {
   const name = state.selected;
   if (!name) return;
   loadEarlier();
   try {
+    const since = rangeStart(activityRange);
     const entries = await call<AuditEntry[]>({
       op: "audit_tail",
       limit: activityLimit,
       secret: name,
+      ...(since == null ? {} : { since }),
     });
     activitySeen.set(name, entries);
     if (state.selected !== name) return;
@@ -222,6 +226,7 @@ export function select(name: string | null) {
   detailActivity = { name, entries: name ? (activitySeen.get(name) ?? null) : null };
   earlier = { name, list: null };
   activityLimit = ACTIVITY_PAGE;
+  activityRange = "all";
   renderSecrets();
   if (name) {
     loadDetailActivity();
@@ -1039,12 +1044,24 @@ function activitySection(s: SecretMeta) {
   return el(
     "div",
     { class: "gm-section" },
-    el("div", { class: "gm-section-head" }, el("h3", { text: "Activity" })),
+    el(
+      "div",
+      { class: "gm-section-head" },
+      el("h3", { text: "Activity" }),
+      rangeChips("detail-range", activityRange, async (r) => {
+        activityRange = r;
+        activityLimit = ACTIVITY_PAGE;
+        await loadDetailActivity();
+      }),
+    ),
     entries === null
       ? null
       : entries.length
         ? feed(entries, { showSecret: false })
-        : el("p", { class: "muted flush", text: "Nothing yet." }),
+        : el("p", {
+            class: "muted flush",
+            text: activityRange === "all" ? "Nothing yet." : "Nothing in this period.",
+          }),
     // A full page may have more behind it.
     entries && entries.length >= activityLimit
       ? el(

@@ -498,7 +498,10 @@
             if (window.__auditDelay)
               await new Promise((res) => setTimeout(res, window.__auditDelay));
             return ok(
-              (r.secret ? audit.filter((e) => e.secret === r.secret) : audit).slice(-r.limit),
+              audit
+                .filter((e) => !r.secret || e.secret === r.secret)
+                .filter((e) => r.since == null || e.ts >= r.since)
+                .slice(-r.limit),
             );
           case "audit_verify":
             return ok({

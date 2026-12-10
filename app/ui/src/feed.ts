@@ -191,3 +191,42 @@ export function feed(entries: AuditEntry[], { showSecret = true }: { showSecret?
   }
   return out;
 }
+
+export type Range = "today" | "7d" | "30d" | "all";
+const RANGES: readonly (readonly [Range, string])[] = [
+  ["today", "Today"],
+  ["7d", "7 days"],
+  ["30d", "30 days"],
+  ["all", "All"],
+];
+
+/** When a range starts: local midnight, today or 6 or 29 days back. All has no start. */
+export function rangeStart(r: Range) {
+  if (r === "all") return null;
+  const back = r === "today" ? 0 : r === "7d" ? 6 : 29;
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back).getTime() / 1000;
+}
+
+/** Chips that pick a range. After `pick` redraws, focus goes back to the chip pressed. */
+export function rangeChips(id: string, current: Range, pick: (r: Range) => Promise<void> | void) {
+  return el(
+    "div",
+    { class: "gm-filters range-chips", id, role: "group", "aria-label": "Period" },
+    RANGES.map(([r, label]) =>
+      el("button", {
+        type: "button",
+        class: `btn btn-sm${r === current ? " btn-primary" : ""}`,
+        "aria-pressed": String(r === current),
+        "data-range": r,
+        text: label,
+        on: {
+          click: async () => {
+            await pick(r);
+            document.querySelector<HTMLElement>(`#${id} [data-range="${r}"]`)?.focus();
+          },
+        },
+      }),
+    ),
+  );
+}

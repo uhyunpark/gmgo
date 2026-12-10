@@ -32,7 +32,11 @@ pub(crate) fn audit_cmd(
             r.reason.unwrap_or_default()
         );
     }
-    let entries: AuditTailResult = client.call(&Request::AuditTail { limit, secret })?;
+    let entries: AuditTailResult = client.call(&Request::AuditTail {
+        limit,
+        secret,
+        since: None,
+    })?;
     if json {
         println!("{}", serde_json::to_string_pretty(&entries)?);
         return Ok(());

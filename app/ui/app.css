@@ -173,6 +173,17 @@ body {
   padding: 12px 12px 0;
 }
 
+.activity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+#detail-range {
+  margin-left: auto;
+}
+
 .list-search {
   display: flex;
   align-items: center;

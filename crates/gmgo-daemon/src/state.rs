@@ -745,25 +745,29 @@ impl Daemon {
                     .await
             }
 
-            Request::AuditTail { limit, secret } => {
+            Request::AuditTail {
+                limit,
+                secret,
+                since,
+            } => {
                 let log = locked(&self.audit);
                 let limit = limit.min(10_000);
-                let entries = match &secret {
-                    None => log.tail(limit),
-                    Some(name) => log.entries().map(|all| {
-                        let mut mine: Vec<_> = all
-                            .into_iter()
-                            .filter(|e| {
+                let entries = log.entries().map(|all| {
+                    let mut kept: Vec<_> = all
+                        .into_iter()
+                        .filter(|e| since.is_none_or(|t| e.ts >= t))
+                        .filter(|e| {
+                            secret.as_deref().is_none_or(|name| {
                                 e.event
                                     .secret
                                     .as_deref()
                                     .is_some_and(|s| s.split(',').any(|x| x == name))
                             })
-                            .collect();
-                        let start = mine.len().saturating_sub(limit);
-                        mine.split_off(start)
-                    }),
-                };
+                        })
+                        .collect();
+                    let start = kept.len().saturating_sub(limit);
+                    kept.split_off(start)
+                });
                 match entries {
                     Ok(t) => Response::ok(&t),
                     Err(e) => err(e),

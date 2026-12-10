@@ -1,46 +1,85 @@
 import { call } from "./api";
 import { $, button, el, errorText, toast, fill } from "./dom";
-import { feed } from "./feed";
+import { feed, rangeChips, rangeStart, type Range } from "./feed";
 import { nowSecs } from "./format";
 import { registerView } from "./sidebar";
 import type { AuditEntry, VerifyReport } from "./types";
 
-const HOURS = 12;
-const LIMIT = 300;
+/** The page asks for at most this many entries; past it, the summary says so. */
+const CAP = 5000;
+/** How many entries the list shows before Show older. */
+const PAGE = 50;
 
+let range: Range = "today";
+let shown = PAGE;
+let entries: AuditEntry[] = [];
+
+function pad(n: number) {
+  return String(n).padStart(2, "0");
+}
 function hourLabel(ts: number) {
-  return `${String(new Date(ts * 1000).getHours()).padStart(2, "0")}:00`;
+  return `${pad(new Date(ts * 1000).getHours())}:00`;
+}
+function dateLabel(ts: number) {
+  return new Date(ts * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function summary(entries: AuditEntry[]) {
+/** Where each bar starts: hours for Today, else days (several a bar for a long All). */
+function bars(from: number) {
   const now = nowSecs();
-  const hourStart = now - (now % 3600);
-  const from = hourStart - (HOURS - 1) * 3600;
-  const recent = entries.filter((e) => e.ts >= from);
-  const calls = new Array<number>(HOURS).fill(0);
-  for (const e of recent) {
-    if (e.action === "proxy" && /^\d{3}$/.test(e.outcome)) {
-      calls[Math.min(HOURS - 1, Math.floor((e.ts - from) / 3600))]++;
-    }
+  const d = new Date(from * 1000);
+  if (range === "today") {
+    const n = new Date().getHours() + 1;
+    return {
+      starts: Array.from({ length: n }, (_, i) =>
+        Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate(), i).getTime() / 1000),
+      ),
+      label: hourLabel,
+    };
+  }
+  const day = (i: number) =>
+    Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate() + i).getTime() / 1000);
+  let days = 0;
+  while (day(days + 1) <= now) days++;
+  days++;
+  // A long All keeps to about 30 bars.
+  const step = Math.max(1, Math.ceil(days / 30));
+  return {
+    starts: Array.from({ length: Math.ceil(days / step) }, (_, i) => day(i * step)),
+    label: dateLabel,
+  };
+}
+
+function summary() {
+  const oldest = entries.length ? Math.min(...entries.map((e) => e.ts)) : nowSecs();
+  const start = rangeStart(range) ?? oldest;
+  const { starts, label } = bars(start);
+  const calls = new Array<number>(starts.length).fill(0);
+  for (const e of entries) {
+    if (e.action !== "proxy" || !/^\d{3}$/.test(e.outcome) || e.ts < starts[0]) continue;
+    let i = starts.length - 1;
+    while (i > 0 && e.ts < starts[i]) i--;
+    calls[i]++;
   }
   const total = calls.reduce((a, b) => a + b, 0);
-  const denied = recent.filter((e) => e.outcome === "denied").length;
-  const copied = recent.filter((e) => e.action === "secret.copy").length;
+  const denied = entries.filter((e) => e.outcome === "denied").length;
+  const copied = entries.filter((e) => e.action === "secret.copy").length;
   const max = Math.max(1, ...calls);
   const peak = calls.indexOf(Math.max(...calls));
-  const bars = el("div", {
+  const unit = range === "today" ? "hour" : "day";
+  const box = el("div", {
     class: "gm-spark-bars",
     role: "img",
-    "aria-label": `Proxy calls per hour, ${hourLabel(from)} to now; ${calls[peak]} at the ${hourLabel(from + peak * 3600)} peak`,
+    "aria-label": `Proxy calls per ${unit}, from ${label(starts[0])}; ${calls[peak]} at the ${label(starts[peak])} peak`,
   });
   calls.forEach((v, i) => {
     const bar = el("span", {
-      class: i === HOURS - 1 ? "is-now" : null,
-      title: `${hourLabel(from + i * 3600)} · ${v} ${v === 1 ? "call" : "calls"}`,
+      class: i === calls.length - 1 ? "is-now" : null,
+      title: `${label(starts[i])} · ${v} ${v === 1 ? "call" : "calls"}`,
     });
     // The CSP allows stylesheets only, so the height is set through CSSOM.
     bar.style.height = `${Math.max(2, Math.round((v / max) * 28))}px`;
-    bars.append(bar);
+    box.append(bar);
   });
   return el(
     "div",
@@ -53,7 +92,7 @@ function summary(entries: AuditEntry[]) {
         "div",
         { class: "gm-stat-row" },
         el("span", { class: "gm-stat-value", text: String(total) }),
-        bars,
+        box,
       ),
     ),
     el(
@@ -71,38 +110,65 @@ function summary(entries: AuditEntry[]) {
   );
 }
 
-async function show() {
-  let entries: AuditEntry[];
-  try {
-    entries = await call<AuditEntry[]>({ op: "audit_tail", limit: LIMIT });
-  } catch (e) {
-    toast(errorText(e));
-    return;
-  }
+const EMPTY: Record<Range, string> = {
+  today: "Nothing today.",
+  "7d": "Nothing in the last 7 days.",
+  "30d": "Nothing in the last 30 days.",
+  all: "Nothing yet.",
+};
+
+function draw() {
+  const newest = [...entries].sort((a, b) => b.ts - a.ts || b.seq - a.seq);
   fill(
     $("activity-page"),
     el(
       "div",
-      { class: "gm-section" },
-      el(
-        "div",
-        { class: "gm-section-head" },
-        el("h3", { text: "Last 12 hours" }),
-        // The daemon sends the latest entries, not a time span: a busy day can go back less.
-        covers(entries)
-          ? null
-          : el("span", { class: "gm-hint", text: `From the latest ${LIMIT} entries` }),
-      ),
-      summary(entries),
+      { class: "activity-head" },
+      rangeChips("activity-range", range, async (r) => {
+        range = r;
+        shown = PAGE;
+        await show();
+      }),
+      // The daemon hands over at most CAP entries: a busy range can go back less far.
+      entries.length >= CAP
+        ? el("span", { class: "gm-hint", text: `From the latest ${CAP} entries` })
+        : null,
     ),
-    entries.length ? feed(entries) : el("p", { class: "empty", text: "Nothing yet." }),
+    summary(),
+    newest.length ? feed(newest.slice(0, shown)) : el("p", { class: "empty", text: EMPTY[range] }),
+    newest.length > shown
+      ? el(
+          "div",
+          { class: "actions" },
+          button("Show older", {
+            size: "sm",
+            id: "activity-page-older",
+            on: {
+              click: () => {
+                shown += PAGE;
+                draw();
+                document.getElementById("activity-page-older")?.focus();
+              },
+            },
+          }),
+        )
+      : null,
   );
 }
 
-function covers(entries: AuditEntry[]) {
-  if (entries.length < LIMIT) return true;
-  const oldest = Math.min(...entries.map((e) => e.ts));
-  return oldest <= nowSecs() - HOURS * 3600;
+async function show() {
+  const since = rangeStart(range);
+  try {
+    entries = await call<AuditEntry[]>({
+      op: "audit_tail",
+      limit: CAP,
+      ...(since == null ? {} : { since }),
+    });
+  } catch (e) {
+    toast(errorText(e));
+    return;
+  }
+  draw();
 }
 
 async function verify() {

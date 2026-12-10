@@ -212,6 +212,9 @@ pub enum Request {
         /// Only entries about this secret (its activity).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         secret: Option<String>,
+        /// Only entries at or after this Unix time.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        since: Option<u64>,
     },
     /// When each secret was last used (proxied, injected, copied, revealed),
     /// and by whom. From the audit log; values are never involved.
@@ -632,7 +635,8 @@ mod tests {
             r,
             Request::AuditTail {
                 limit: 50,
-                secret: None
+                secret: None,
+                since: None
             }
         ));
         let r: Request = serde_json::from_str(

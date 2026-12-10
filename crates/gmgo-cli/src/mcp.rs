@@ -565,6 +565,7 @@ fn secret_activity(backend: &dyn Backend, args: &Value) -> Value {
     let req = Request::AuditTail {
         limit: limit * 10,
         secret: secret.clone(),
+        since: None,
     };
     let entries: Vec<AuditEntry> = match backend
         .call(&req)
