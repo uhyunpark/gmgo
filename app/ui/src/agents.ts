@@ -294,12 +294,7 @@ function renderLists() {
     el(
       "section",
       { class: "gm-section" },
-      el(
-        "div",
-        { class: "gm-section-head" },
-        el("h3", { text: "Who has access" }),
-        el("span", { class: "gm-hint", text: "Lock ends all of it" }),
-      ),
+      el("div", { class: "gm-section-head" }, el("h3", { text: "Who has access" })),
       accessList(),
     ),
   );

@@ -381,8 +381,7 @@ export function renderProxy() {
   dot.setAttribute("aria-label", text);
 }
 
-const LOCK_TITLE =
-  "Lock: ask for Touch ID again, forget remembered approvals and end agents' work-session tokens";
+const LOCK_TITLE = "Lock: end every agent's access and ask for Touch ID again";
 
 // The lock and the clipboard line are rebuilt only when their state flips; each second only the
 // text changes, so a click or keyboard focus on Lock or Clear survives.
