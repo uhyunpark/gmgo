@@ -324,6 +324,31 @@ export function notices(): Notice[] {
   ].filter((n) => putOffUntil(n.key) <= t);
 }
 
+// What the person has seen on Notifications. Something new turns the sidebar's count into a badge.
+const SEEN = "gmgo.seen-notices";
+
+function seen(): Set<string> {
+  try {
+    const v: unknown = JSON.parse(stored.get(SEEN) ?? "[]");
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Notices the person hasn't seen; none while Notifications is open. */
+export function unseen() {
+  if (state.view === "alerts") return 0;
+  const s = seen();
+  return notices().filter((n) => !s.has(n.key)).length;
+}
+
+function markSeen(list: Notice[]) {
+  const s = seen();
+  if (list.every((n) => s.has(n.key))) return;
+  stored.set(SEEN, JSON.stringify([...new Set([...s, ...list.map((n) => n.key)])].slice(-200)));
+}
+
 // Dismissals only hide the summary card on All secrets; Notifications lists everything.
 const DISMISSED = "gmgo.dismissed-notices";
 
@@ -408,6 +433,7 @@ function group(title: string, items: Notice[]) {
 
 function render() {
   const all = notices();
+  markSeen(all);
   $("alerts-sub").textContent = all.length ? String(all.length) : "";
   fill(
     $("alerts-page"),

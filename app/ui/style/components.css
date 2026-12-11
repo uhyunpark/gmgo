@@ -403,6 +403,19 @@ body {
   font-family: var(--font-sans);
   letter-spacing: 0.04em;
 }
+/* Something the person hasn't seen yet: the count becomes a badge. */
+.gm-count.is-new {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: var(--warning);
+  color: var(--on-warning);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
 .gm-sidebar-foot {
   margin-top: auto;
   display: flex;

@@ -2,7 +2,7 @@ import { call, invoke } from "./api";
 import { $, button, el, errorText, icon, toast, fill, type Child, type IconName } from "./dom";
 import { clock, duration, mmss, nowSecs, plural } from "./format";
 import { openEdit } from "./edit";
-import { backupMissing, notices } from "./notices";
+import { backupMissing, notices, unseen } from "./notices";
 import { openPalette } from "./palette";
 import { openTokenSheet } from "./agents";
 import { dropImport, openImport } from "./import";
@@ -23,6 +23,8 @@ interface NavItem {
   dot?: number;
   label: string;
   count?: number;
+  /** The count holds something the person hasn't seen. */
+  fresh?: boolean;
   kbd?: string;
   active?: boolean;
   attention?: string | null;
@@ -72,7 +74,7 @@ function navItem(item: NavItem) {
   return item.add ? el("div", { class: "nav-row" }, link, hoverAdd(item.add)) : link;
 }
 
-function navLink({ ic, dot, label, count, kbd, active, attention, onClick }: NavItem) {
+function navLink({ ic, dot, label, count, fresh, kbd, active, attention, onClick }: NavItem) {
   return el(
     "a",
     {
@@ -89,7 +91,7 @@ function navLink({ ic, dot, label, count, kbd, active, attention, onClick }: Nav
     },
     dot ? el("span", { class: `acct-dot is-c${dot}`, "aria-hidden": "true" }) : ic && icon(ic),
     el("span", { class: "gm-nav-label", text: label }),
-    count ? el("span", { class: "gm-count", text: String(count) }) : null,
+    count ? el("span", { class: `gm-count${fresh ? " is-new" : ""}`, text: String(count) }) : null,
     kbd ? el("kbd", { class: "gm-nav-kbd", text: kbd }) : null,
     attention
       ? el("span", { class: "gm-dot", role: "img", title: attention, "aria-label": attention })
@@ -119,6 +121,7 @@ function onAllSecrets() {
 
 function topItems(): Child[] {
   const count = notices().length;
+  const fresh = unseen();
   return [
     button("New secret", {
       icon: "Plus",
@@ -141,7 +144,9 @@ function topItems(): Child[] {
       ic: "Bell",
       label: "Notifications",
       count,
-      attention: count ? plural(count, "notification") : null,
+      fresh: fresh > 0,
+      // The compact sidebar has no count: its dot marks only what is new.
+      attention: fresh ? `${plural(fresh, "new notification")}` : null,
       active: state.view === "alerts",
       onClick: () => showView("alerts"),
     }),

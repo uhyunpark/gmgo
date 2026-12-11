@@ -2105,6 +2105,23 @@ test("an Always approval says since when", async (p) => {
   assert.match(await p.textContent(left), /^Until Locksince today$/);
 });
 
+test("the Notifications count is a badge until opened, then a plain count", async (p) => {
+  const count = '.nav-item[title="Notifications"] .gm-count';
+  const isNew = () =>
+    p.evaluate((c) => document.querySelector(c).classList.contains("is-new"), count);
+  assert.equal(await isNew(), true);
+  await p.click('.nav-item[title="Notifications"]');
+  await settle(p);
+  assert.equal(await isNew(), false, "not new while open");
+  await p.click('.nav-item[title="All secrets"]');
+  assert.equal(await isNew(), false, "seen stays seen");
+  assert.equal(await p.textContent(count), "3", "the count stays until each is dealt with");
+  // Something it hasn't seen (here: forgetting what it saw) makes a badge again.
+  await p.evaluate(() => localStorage.removeItem("gmgo.seen-notices"));
+  await p.click('.nav-item[title="Activity"]');
+  assert.equal(await isNew(), true);
+});
+
 test("no backup: Later hides the notice for a week, Settings keeps a dot", async (p) => {
   await p.click('.nav-item[title="Notifications"]');
   await settle(p);
