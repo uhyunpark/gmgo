@@ -2045,7 +2045,7 @@ test(
     await settle(p);
     const rows = p.locator("#alerts-page .notice-row");
     assert.equal(await rows.count(), 4);
-    assert.equal(await p.textContent('.nav-item[title="Notifications"] .gm-count'), "4");
+    assert.equal(await p.textContent("#alerts-sub"), "4");
     assert.match(await rows.nth(0).textContent(), /claude.*npm run migrate/);
     await rows.nth(0).locator("text=Review").click();
     assert.match(await p.textContent("#ap-title"), /npm run migrate/);
@@ -2105,21 +2105,20 @@ test("an Always approval says since when", async (p) => {
   assert.match(await p.textContent(left), /^Until Locksince today$/);
 });
 
-test("the Notifications count is a badge until opened, then a plain count", async (p) => {
-  const count = '.nav-item[title="Notifications"] .gm-count';
-  const isNew = () =>
-    p.evaluate((c) => document.querySelector(c).classList.contains("is-new"), count);
-  assert.equal(await isNew(), true);
-  await p.click('.nav-item[title="Notifications"]');
+test("Notifications has a dot until opened, and no count", async (p) => {
+  const item = '.nav-item[title="Notifications"]';
+  const dot = () => p.locator(`${item} .gm-dot`).count();
+  assert.equal(await p.locator(`${item} .gm-count`).count(), 0);
+  assert.equal(await dot(), 1);
+  await p.click(item);
   await settle(p);
-  assert.equal(await isNew(), false, "not new while open");
+  assert.equal(await dot(), 0, "none while open");
   await p.click('.nav-item[title="All secrets"]');
-  assert.equal(await isNew(), false, "seen stays seen");
-  assert.equal(await p.textContent(count), "3", "the count stays until each is dealt with");
-  // Something it hasn't seen (here: forgetting what it saw) makes a badge again.
+  assert.equal(await dot(), 0, "seen stays seen");
+  // Something it hasn't seen (here: forgetting what it saw) brings the dot back.
   await p.evaluate(() => localStorage.removeItem("gmgo.seen-notices"));
   await p.click('.nav-item[title="Activity"]');
-  assert.equal(await isNew(), true);
+  assert.equal(await dot(), 1);
 });
 
 test("no backup: Later hides the notice for a week, Settings keeps a dot", async (p) => {
@@ -2127,10 +2126,10 @@ test("no backup: Later hides the notice for a week, Settings keeps a dot", async
   await settle(p);
   const backup = p.locator("#alerts-page .notice-row", { hasText: "aren't in a backup" });
   assert.equal(await backup.count(), 1);
-  assert.equal(await p.textContent('.nav-item[title="Notifications"] .gm-count'), "3");
+  assert.equal(await p.textContent("#alerts-sub"), "3");
   await backup.getByRole("button", { name: "Later" }).click();
   assert.equal(await backup.count(), 0);
-  assert.equal(await p.textContent('.nav-item[title="Notifications"] .gm-count'), "2");
+  assert.equal(await p.textContent("#alerts-sub"), "2");
   assert.equal(await p.getAttribute("#settings-button .gm-dot", "aria-label"), "Never backed up");
   const until = Number(await p.evaluate(() => localStorage.getItem("gmgo.backup-later")));
   const days = (until - Date.now() / 1000) / 86400;

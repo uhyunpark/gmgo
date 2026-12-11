@@ -122,7 +122,6 @@
   --series-tint: #e8f1fc;
   --good-icon: #0a8a0a;
   --warning-border: #ecc57a;
-  --on-warning: #3d2c00;
   --overlay: rgb(0 0 0 / 18%);
 }
 
@@ -135,7 +134,6 @@
   --series-tint: #16273d;
   --good-icon: var(--green-500);
   --warning-border: #6b5318;
-  --on-warning: #3d2c00;
   --overlay: rgb(0 0 0 / 50%);
 }
 
